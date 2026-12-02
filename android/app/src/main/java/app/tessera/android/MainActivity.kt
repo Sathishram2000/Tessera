@@ -17,6 +17,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.animation.AnimatedContent
@@ -460,28 +463,44 @@ fun homeDetail(r: Route, v: Vault): String = when (r) {
     }
 }
 
-/** Every Home object rises out of the same glass pocket; the object leans with the phone, the pocket stays put. */
+/**
+ * Every Home object rises out of the same glass pocket. Android can't blur what's behind a view, so the
+ * pocket draws the object a second time, blurred and clipped to its own shape: real frosted glass, like the Mac.
+ */
 @Composable
 fun Sleeve(w: Dp, h: Dp, label: String, tilt: androidx.compose.runtime.State<androidx.compose.ui.geometry.Offset>? = null,
            info: @Composable () -> Unit, hero: @Composable BoxScope.() -> Unit) {
     val dark = LocalDark.current
+    val shape = RoundedCornerShape(30.dp)
+    val canBlur = android.os.Build.VERSION.SDK_INT >= 31
+    val leanMod = if (tilt != null) Modifier.lean(tilt) else Modifier
     Box(Modifier.size(w, h)) {
-        Box(Modifier.matchParentSize().then(if (tilt != null) Modifier.lean(tilt) else Modifier)) { hero() }
-        Column(
-            // Android can't blur what's behind, so the pocket is frosted opaque enough to hide the objects' lower half.
+        Box(Modifier.matchParentSize().then(leanMod)) { hero() }
+        Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(h * 0.46f)
-                .shadow(18.dp, RoundedCornerShape(30.dp), ambientColor = Color.Black.copy(alpha = 0.4f))
-                .background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        if (dark) listOf(hex(0x4A4452).copy(alpha = 0.96f), hex(0x302B37).copy(alpha = 0.97f))
-                        else listOf(Color.White.copy(alpha = 0.94f), hex(0xF1EEF6).copy(alpha = 0.95f))
-                    ), RoundedCornerShape(30.dp))
-                .glass(RoundedCornerShape(30.dp), dark, strong = true),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                .shadow(20.dp, shape, ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = Color.Black.copy(alpha = 0.35f))
+                .clip(shape),
         ) {
-            Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp, color = LocalContentColor().copy(alpha = 0.55f))
-            Spacer(Modifier.height(6.dp))
-            Box(Modifier.padding(horizontal = 18.dp)) { info() }
+            if (canBlur) {
+                // the same objects, frosted: what the pocket "covers" shows through softly
+                Box(Modifier.requiredSize(w, h).align(Alignment.BottomCenter).blur(28.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle).then(leanMod)) { hero() }
+            }
+            // glass body: light from the top, a clear middle, a little depth at the bottom
+            Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                // dark: smoked glass so white text stays readable over a white notepad
+                if (dark) listOf(hex(0x3A3542).copy(alpha = if (canBlur) 0.55f else 0.9f), hex(0x2A2630).copy(alpha = if (canBlur) 0.62f else 0.92f), hex(0x1E1B23).copy(alpha = if (canBlur) 0.7f else 0.94f))
+                else listOf(Color.White.copy(alpha = if (canBlur) 0.55f else 0.8f), Color.White.copy(alpha = if (canBlur) 0.35f else 0.7f), Color.White.copy(alpha = if (canBlur) 0.45f else 0.75f)))))
+            // lit rim: bright along the top edge, fading round the sides
+            Box(Modifier.matchParentSize().border(1.2.dp, androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = if (dark) 0.55f else 0.95f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = if (dark) 0.18f else 0.5f))), shape))
+            // specular streak along the top
+            Box(Modifier.align(Alignment.TopCenter).padding(top = 1.dp).fillMaxWidth(0.7f).height(1.dp)
+                .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.8f), Color.Transparent))))
+            Column(Modifier.matchParentSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp, color = LocalContentColor().copy(alpha = 0.6f))
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.padding(horizontal = 18.dp)) { info() }
+            }
         }
     }
 }
