@@ -1,0 +1,4 @@
+-keepattributes *Annotation*, InnerClasses
+-keep,includedescriptorclasses class app.tessera.android.**$$serializer { *; }
+-keepclassmembers class app.tessera.android.** { *** Companion; }
+-keepclasseswithmembers class app.tessera.android.** { kotlinx.serialization.KSerializer serializer(...); }
