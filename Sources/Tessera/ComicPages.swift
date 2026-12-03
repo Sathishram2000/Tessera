@@ -206,13 +206,16 @@ struct NoteDetail: View {
                     .padding(.trailing, 18).padding(.top, 10)
             }
             HStack(alignment: .top, spacing: 0) {
-                // punched holes down the left edge
-                VStack(spacing: 46) {
-                    ForEach(0..<12, id: \.self) { _ in
-                        Circle().fill(Ink.bg).frame(width: 16, height: 16).overlay(Circle().strokeBorder(Ink.ink, lineWidth: 2))
+                // punched holes down the left edge — drawn, so they never make the page taller than the window
+                Canvas { ctx, size in
+                    var y: CGFloat = 28
+                    while y < size.height - 10 {
+                        let r = CGRect(x: 15, y: y - 8, width: 16, height: 16)
+                        ctx.fill(Path(ellipseIn: r), with: .color(Ink.ink))
+                        y += 62
                     }
                 }
-                .padding(.top, 20).frame(width: 46).frame(maxHeight: .infinity, alignment: .top).clipped()
+                .frame(width: 46)
                 Rectangle().fill(Self.margin.opacity(0.75)).frame(width: 2)
                 VStack(alignment: .leading, spacing: 12) {
                     TextField("", text: $note.title, prompt: Text("Title").foregroundStyle(Self.type.opacity(0.3)), axis: .vertical)

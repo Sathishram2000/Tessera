@@ -92,7 +92,7 @@ struct RootView: View {
                 .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 14)), removal: .opacity))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
-            .padding(.horizontal, 30).padding(.top, 40).padding(.bottom, 26)
+            .padding(.horizontal, 30).padding(.top, 54).padding(.bottom, 26)
         }
         .ignoresSafeArea()
         .scrollIndicators(.never)
