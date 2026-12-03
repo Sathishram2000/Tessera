@@ -39,9 +39,24 @@ final class QuickSave: ObservableObject {
         guard let store, store.unlocked else { NSSound.beep(); return }
         AutoType.shared.close()
         let trusted = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
-        target = trusted ? Self.capture() : Target(site: NSWorkspace.shared.frontmostApplication?.localizedName ?? "")
-        login = Login(site: target.site, username: target.username)
+        let front = NSWorkspace.shared.frontmostApplication
+        target = Target(site: front?.localizedName ?? "")
+        login = Login(site: target.site)
         generated = ""
+        // Read the page in the background: browsers build their accessibility view only once asked, so it can take
+        // a moment. Fill in whatever you haven't typed over yet.
+        if trusted, let front {
+            let placeholder = target.site
+            DispatchQueue.global(qos: .userInitiated).async {
+                let t = Self.capture(front)
+                DispatchQueue.main.async {
+                    guard self.panel != nil else { return }
+                    if self.login.site == placeholder { self.login.site = t.site }
+                    if self.login.username.isEmpty { self.login.username = t.username }
+                    self.target = t
+                }
+            }
+        }
 
         let p = PickerPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 450),
                             styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
@@ -102,43 +117,70 @@ final class QuickSave: ObservableObject {
 
     // MARK: Reading the screen (Accessibility)
 
-    static func capture() -> Target {
-        var t = Target()
-        guard let app = NSWorkspace.shared.frontmostApplication else { return t }
-        t.site = app.localizedName ?? ""
+    static func capture(_ app: NSRunningApplication) -> Target {
+        var t = Target(site: app.localizedName ?? "")
         let root = AXUIElementCreateApplication(app.processIdentifier)
-        // Chromium browsers (Chrome, Edge, Brave, Arc) only expose the page to assistive apps when asked.
+        // Chromium browsers (Chrome, Opera, Edge, Brave, Arc) only expose the page to assistive apps when asked,
+        // and build that view asynchronously — so ask, then retry for up to ~1.2 s.
         AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-
-        let focused = element(root, kAXFocusedUIElementAttribute)
+        var focused: AXUIElement?
+        var web: AXUIElement?
+        for attempt in 0..<8 {
+            if attempt > 0 { Thread.sleep(forTimeInterval: 0.15) }
+            focused = element(root, kAXFocusedUIElementAttribute)
+            web = nil
+            var node = focused
+            while let n = node, web == nil {   // walk up from the focused field to its page
+                if string(n, kAXRoleAttribute) == "AXWebArea" { web = n }
+                node = element(n, kAXParentAttribute)
+            }
+            if web == nil, let win = element(root, kAXFocusedWindowAttribute) {
+                web = find(win) { string($0, kAXRoleAttribute) == "AXWebArea" }
+            }
+            if web != nil { break }
+        }
         if let f = focused {
             t.passwordField = string(f, kAXSubroleAttribute) == "AXSecureTextField"
-            if !t.passwordField, ["AXTextField", "AXComboBox"].contains(string(f, kAXRoleAttribute) ?? "") {
-                t.username = string(f, kAXValueAttribute) ?? ""
-            }
+            if !t.passwordField, isTextField(f) { t.username = string(f, kAXValueAttribute) ?? "" }
         }
-        // The page: walk up from the focused field, else search the front window.
-        var web: AXUIElement?
-        var node = focused
-        while let n = node, web == nil {
-            if string(n, kAXRoleAttribute) == "AXWebArea" { web = n }
-            node = element(n, kAXParentAttribute)
-        }
-        if web == nil, let win = element(root, kAXFocusedWindowAttribute) {
-            web = find(win) { string($0, kAXRoleAttribute) == "AXWebArea" }
-        }
+        var host: String?
         if let web {
-            if let url = value(web, "AXURL"), CFGetTypeID(url) == CFURLGetTypeID(), let host = (url as! URL).host {
-                t.site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-            }
-            if t.username.isEmpty,   // standing in the password field: the email is usually the field above it
-               let field = find(web, where: { string($0, kAXRoleAttribute) == "AXTextField"
-                                               && string($0, kAXSubroleAttribute) != "AXSecureTextField"
-                                               && (string($0, kAXValueAttribute) ?? "").contains("@") }) {
-                t.username = string(field, kAXValueAttribute) ?? ""
+            if let url = value(web, "AXURL"), CFGetTypeID(url) == CFURLGetTypeID() { host = (url as! URL).host }
+            if t.username.isEmpty {
+                // the username is the filled-in field just before the password field (email, phone or name)
+                let fields = inOrder(web).filter { isTextField($0) || isSecure($0) }
+                let pw = fields.firstIndex(where: isSecure) ?? fields.count
+                t.username = fields[..<pw].reversed().compactMap { f -> String? in
+                    let v = (string(f, kAXValueAttribute) ?? "").trimmingCharacters(in: .whitespaces)
+                    return v.isEmpty ? nil : v
+                }.first ?? ""
             }
         }
+        if host == nil, let win = element(root, kAXFocusedWindowAttribute) {
+            // no URL from the page: read the browser's address bar
+            for f in inOrder(win, budget: 1500) where isTextField(f) {
+                let v = (string(f, kAXValueAttribute) ?? "").trimmingCharacters(in: .whitespaces)
+                guard !v.isEmpty, !v.contains(" "), v.contains(".") else { continue }
+                if let h = URL(string: v.contains("://") ? v : "https://" + v)?.host, h.contains(".") { host = h; break }
+            }
+        }
+        if let host { t.site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host }
         return t
+    }
+
+    private static func isSecure(_ e: AXUIElement) -> Bool { string(e, kAXSubroleAttribute) == "AXSecureTextField" }
+    private static func isTextField(_ e: AXUIElement) -> Bool {
+        ["AXTextField", "AXComboBox"].contains(string(e, kAXRoleAttribute) ?? "") && !isSecure(e)
+    }
+
+    /// Depth-first in document order (so "the field before the password" means what you see), capped for huge pages.
+    private static func inOrder(_ root: AXUIElement, budget: Int = 4000) -> [AXUIElement] {
+        var out: [AXUIElement] = [], stack = [root]
+        while let n = stack.popLast(), out.count < budget {
+            out.append(n)
+            if let kids = value(n, kAXChildrenAttribute) as? [AXUIElement] { stack.append(contentsOf: kids.reversed()) }
+        }
+        return out
     }
 
     private static func value(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
