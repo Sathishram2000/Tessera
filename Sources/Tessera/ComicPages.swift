@@ -223,6 +223,12 @@ struct NoteDetail: View {
                         .focused($titleFocused).onSubmit { titleFocused = false }
                     Rectangle().fill(Self.type).frame(height: 2)
                     TextEditor(text: $note.body)
+                        .onChange(of: note.body) { old, new in
+                            // typed "=" after some arithmetic → write the answer after it
+                            guard new.count == old.count + 1 else { return }
+                            let at = zip(old, new).prefix { $0 == $1 }.count
+                            if let done = Calc.afterEquals(new, at: at) { note.body = done }
+                        }
                         .font(Self.typewriter(17)).foregroundStyle(Self.type).lineSpacing(8)
                         .scrollContentBackground(.hidden).scrollIndicators(.never)
                         .frame(maxHeight: .infinity)

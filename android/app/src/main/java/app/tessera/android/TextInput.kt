@@ -25,11 +25,13 @@ fun TextInput(
     value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, textStyle: TextStyle = TextStyle.Default,
     singleLine: Boolean = false, cursorBrush: Brush, visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    /** Rewrites an edit before it lands (text and caret), e.g. the notes calculator. */
+    transform: (TextFieldValue) -> TextFieldValue = { it },
 ) {
     var state by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     if (state.text != value) state = TextFieldValue(value, TextRange(value.length))
     BasicTextField(
-        state, { next -> state = next; if (next.text != value) onValueChange(next.text) }, modifier,
+        state, { raw -> val next = transform(raw); state = next; if (next.text != value) onValueChange(next.text) }, modifier,
         textStyle = textStyle, singleLine = singleLine, cursorBrush = cursorBrush,
         visualTransformation = visualTransformation, keyboardOptions = keyboardOptions,
     )

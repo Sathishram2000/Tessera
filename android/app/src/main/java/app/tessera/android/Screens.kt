@@ -438,7 +438,13 @@ fun NoteDetail(note: Note) {
                     Box(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(2.dp).background(Paper.ink))
                     Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                         if (body.isEmpty()) Text("Start typing…", fontFamily = Paper.type, fontSize = 17.sp, color = Paper.ink.copy(alpha = 0.35f))
-                        TextInput(body, { body = it; save() }, textStyle = TextStyle(fontFamily = Paper.type, fontSize = 17.sp, lineHeight = 28.sp, color = Paper.ink),
+                        TextInput(body, { body = it; save() }, transform = { v ->
+                            // typed "=" after some arithmetic → write the answer after it, caret after the answer
+                            val at = v.selection.start - 1
+                            if (v.selection.collapsed && v.text.length == body.length + 1)
+                                Calc.afterEquals(v.text, at)?.let { (t, c) -> androidx.compose.ui.text.input.TextFieldValue(t, androidx.compose.ui.text.TextRange(c)) } ?: v
+                            else v
+                        }, textStyle = TextStyle(fontFamily = Paper.type, fontSize = 17.sp, lineHeight = 28.sp, color = Paper.ink),
                             cursorBrush = SolidColor(Paper.margin), modifier = Modifier.fillMaxWidth())
                     }
                     Text("${body.split(Regex("\\s+")).count { it.isNotEmpty() }} words · ${body.length} characters",

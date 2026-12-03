@@ -301,6 +301,12 @@ enum SelfTest {
         precondition(back.notes.first?.title == "Sync ✓" && back.otps.first?.secret == "JBSWY3DPEHPK3PXP")
         precondition((try? Sync.vault(from: frames, code: "WRONG234")) == nil)
         precondition(Sync.newCode().count == 8)
+        precondition(Calc.afterEquals("1+1=", at: 3) == "1+1= 2")
+        precondition(Calc.afterEquals("rent: 1,200 + 300*2=\nnext", at: 19) == "rent: 1,200 + 300*2= 1800\nnext")
+        precondition(Calc.afterEquals("(2+3)×4 - 10% =", at: 14) == "(2+3)×4 - 10% = 19.9")
+        precondition(Calc.afterEquals("7/2=", at: 3) == "7/2= 3.5")
+        precondition(Calc.afterEquals("a = b", at: 2) == nil && Calc.afterEquals("42=", at: 2) == nil && Calc.afterEquals("1/0=", at: 3) == nil)
+        precondition(Calc.afterEquals("1+1=x", at: 3) == nil)
         print("selftest: all checks passed")
     }
 }
