@@ -16,10 +16,14 @@ enum Entry {
 struct TesseraApp: App {
     @StateObject private var store = Store()
     @StateObject private var ui = UIState()
+    @ObservedObject private var lock = AppLock.shared
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            Group {
+                // the vault isn't even in the view tree until Touch ID / the password lets you in
+                if lock.open { RootView() } else { LockView(lock: lock) }
+            }
                 .environmentObject(store)
                 .environmentObject(ui)
                 .frame(minWidth: 1020, minHeight: 680)

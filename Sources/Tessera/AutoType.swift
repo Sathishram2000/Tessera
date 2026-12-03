@@ -49,6 +49,11 @@ final class AutoType: ObservableObject {
     func toggle() { panel == nil ? show() : close() }
 
     private func show() {
+        let locked = MainActor.assumeIsolated { () -> Bool in   // locked: bring the app up to unlock first
+            guard !AppLock.shared.open else { return false }
+            NSApp.activate(); AppLock.shared.unlock(); return true
+        }
+        if locked { return }
         guard let store, store.unlocked else { NSSound.beep(); return }
         query = ""; index = 0
         // A non-activating panel takes keyboard focus while the app you were typing in stays active.

@@ -6,8 +6,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import android.os.PersistableBundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -96,17 +98,52 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class MainActivity : ComponentActivity() {
+class MainActivity : androidx.fragment.app.FragmentActivity() {
+    private lateinit var app: AppState
+    private var awaySince = 0L
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val app = AppState(VaultStore(applicationContext), applicationContext)
+        app = AppState(VaultStore(applicationContext), applicationContext)
+        app.unlock = ::unlock
         setContent {
             val dark = isSystemInDarkTheme()
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
-                CompositionLocalProvider(LocalApp provides app, LocalDark provides dark) { Root() }
+                CompositionLocalProvider(LocalApp provides app, LocalDark provides dark) {
+                    // the vault isn't even composed until the fingerprint / phone lock lets you in
+                    if (app.locked) LockScreen() else Root()
+                }
             }
         }
+    }
+
+    override fun onStop() { super.onStop(); awaySince = System.currentTimeMillis() }
+
+    override fun onStart() {
+        super.onStart()
+        // away longer than a minute (not just the camera prompt or a quick hop to Wallet) → lock again
+        if (awaySince > 0 && System.currentTimeMillis() - awaySince > 60_000) app.locked = true
+        awaySince = 0
+    }
+
+    /** Fingerprint (or face), falling back to the phone's PIN / pattern / password. */
+    private fun unlock() {
+        val auth = if (Build.VERSION.SDK_INT >= 30) BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            else BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        if (BiometricManager.from(this).canAuthenticate(auth) != BiometricManager.BIOMETRIC_SUCCESS) {
+            // no screen lock set up on this phone: nothing to check against
+            app.locked = false; return
+        }
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { app.locked = false; app.lockError = null }
+            override fun onAuthenticationError(code: Int, msg: CharSequence) { app.lockError = msg.toString() }
+        })
+        prompt.authenticate(BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock Tessera")
+            .setSubtitle("Use your fingerprint, or your phone's PIN, pattern or password")
+            .setAllowedAuthenticators(auth)
+            .build())
     }
 }
 
@@ -126,6 +163,9 @@ class AppState(val store: VaultStore, private val context: Context) {
     var query by mutableStateOf("")
     var toast by mutableStateOf<String?>(null)
     var now by mutableLongStateOf(System.currentTimeMillis())
+    var locked by mutableStateOf(true)
+    var lockError by mutableStateOf<String?>(null)
+    var unlock: () -> Unit = {}
 
     fun go(r: Route, id: String? = null) { route = r; openId = id; query = "" }
 

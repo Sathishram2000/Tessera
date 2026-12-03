@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -580,4 +581,29 @@ fun openGoogleWallet(ctx: android.content.Context) {
     val intent = launch ?: android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=$WALLET"))
     intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { ctx.startActivity(intent) }
+}
+
+// MARK: Lock — shown until the fingerprint / phone lock lets you in
+
+@Composable
+fun LockScreen() {
+    val app = LocalApp.current
+    LaunchedEffect(Unit) { app.unlock() }
+    Box(Modifier.fillMaxSize()) {
+        HalftoneBackground()
+        Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Logo()
+            Spacer(Modifier.height(30.dp))
+            Box(Modifier.size(130.dp).rotate(-4f).comic(Comic.yellow, 6.dp, androidx.compose.foundation.shape.RoundedCornerShape(22.dp), 4.dp),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Fingerprint, null, tint = Comic.ink, modifier = Modifier.size(76.dp))
+            }
+            Spacer(Modifier.height(26.dp))
+            OutlinedDisplay("VAULT LOCKED", 44.sp, Color.White)
+            Spacer(Modifier.height(18.dp))
+            Bubble(app.lockError?.let { "$it — tap UNLOCK to try again." } ?: "Touch the fingerprint sensor, or use your phone's PIN, pattern or password.")
+            Spacer(Modifier.height(16.dp))
+            ComicButton("Unlock", Comic.pink, Modifier.fillMaxWidth(), size = 22.sp) { app.unlock() }
+        }
+    }
 }
