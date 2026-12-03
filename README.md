@@ -12,7 +12,7 @@ Nothing ever touches a network.
 | Storage | AES-GCM, key in the login Keychain | AES-GCM, key in the Android Keystore |
 | Notes | Typewriter editor with per-letter strike animation | Same, Courier Prime font |
 | Codes | RFC 6238 TOTP, otpauth:// links | Same |
-| Extras | Auto-type (⌥⌘\\) into any app | Tap a contactless card to fill its number; Google Wallet hand-off |
+| Extras | Auto-type (⌥⌘\\) into any app; quick-save a login from the page (⌥⌘S) | Tap a contactless card to fill its number; Google Wallet hand-off |
 | Network | none | no `INTERNET` permission at all |
 
 ### Sync: Mac → phone with QR codes only

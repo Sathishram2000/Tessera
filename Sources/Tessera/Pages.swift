@@ -454,7 +454,7 @@ struct LoginDetail: View {
                         Button("Delete", systemImage: "trash", role: .destructive) { store.delete(login, in: \.logins); ui.login = nil }.buttonStyle(.glass)
                     }
                     .controlSize(.large)
-                    Label("To fill this on any site, click its email field and press ⌥⌘\\", systemImage: "keyboard")
+                    Label("Fill on any site with ⌥⌘\\ · save a new login from the page with ⌥⌘S", systemImage: "keyboard")
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: 460, alignment: .leading)

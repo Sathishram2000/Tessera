@@ -14,19 +14,28 @@ final class AutoType: ObservableObject {
     private var panel: PickerPanel?
     private var keyMonitor: Any?
     private var hotKey: EventHotKeyRef?
+    private var saveKey: EventHotKeyRef?
 
     /// Registers the global shortcut once. Carbon hot keys need no special permission.
     func start(_ store: Store) {
         self.store = store
+        QuickSave.shared.store = store
         guard hotKey == nil else { return }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            DispatchQueue.main.async { AutoType.shared.toggle() }
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var hk = EventHotKeyID()
+            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                              nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
+            DispatchQueue.main.async { hk.id == 2 ? QuickSave.shared.toggle() : AutoType.shared.toggle() }
             return noErr
         }, 1, &spec, nil, nil)
+        // ⌥⌘\ fills a login, ⌥⌘S saves the one on screen.
         RegisterEventHotKey(UInt32(kVK_ANSI_Backslash), UInt32(cmdKey | optionKey),
                             EventHotKeyID(signature: OSType(0x5453_5241), id: 1),
                             GetApplicationEventTarget(), 0, &hotKey)
+        RegisterEventHotKey(UInt32(kVK_ANSI_S), UInt32(cmdKey | optionKey),
+                            EventHotKeyID(signature: OSType(0x5453_5241), id: 2),
+                            GetApplicationEventTarget(), 0, &saveKey)
     }
 
     var results: [Login] {
@@ -108,14 +117,14 @@ final class AutoType: ObservableObject {
     }
 
     /// ⌥⌘ or ⌘Return may still be held; typing with them down would fire shortcuts instead of letters.
-    private static func waitForModifiersReleased() {
+    static func waitForModifiersReleased() {
         let mask: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskShift]
         for _ in 0..<100 where !CGEventSource.flagsState(.combinedSessionState).intersection(mask).isEmpty {
             Thread.sleep(forTimeInterval: 0.01)
         }
     }
 
-    private static func type(_ text: String) {
+    static func type(_ text: String) {
         let src = CGEventSource(stateID: .privateState)
         for ch in text {
             let units = Array(String(ch).utf16)
@@ -129,7 +138,7 @@ final class AutoType: ObservableObject {
         }
     }
 
-    private static func press(_ key: Int) {
+    static func press(_ key: Int) {
         let src = CGEventSource(stateID: .privateState)
         for down in [true, false] {
             let e = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(key), keyDown: down)
