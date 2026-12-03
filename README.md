@@ -1,47 +1,125 @@
-# Tessera
+<p align="center">
+  <img src="Resources/AppIcon.png" width="160" alt="Tessera icon">
+</p>
 
-A fully offline vault for **notes, payment cards, passwords and two-factor codes**, with a native
-macOS app (SwiftUI, Liquid Glass) and an Android app (Jetpack Compose) that share the same look.
-Nothing ever touches a network.
+<h1 align="center">Tessera</h1>
+
+<p align="center">
+  <b>Your notes, cards, passwords and 2FA codes — locked on your own devices, never online.</b><br>
+  A Mac app and an Android app with the same bold comic-book look.
+</p>
+
+<p align="center">
+  <a href="../../releases/latest"><b>⬇ Download for Mac (.dmg)</b></a> &nbsp;·&nbsp;
+  <a href="../../releases/latest"><b>⬇ Download for Android (.apk)</b></a>
+</p>
+
+---
+
+## Why Tessera?
+
+- **No internet, ever.** The Android app doesn't even have permission to use the network. Nothing is uploaded, no account, no cloud.
+- **Locked with your fingerprint.** Touch ID on the Mac, fingerprint on Android — with your password / PIN as the fallback.
+- **Encrypted on disk.** AES-256-GCM. The key lives in the Mac Keychain / Android Keystore, never in a file.
+- **Mac → phone sync with QR codes only.** No Wi-Fi, no Bluetooth, no cable.
 
 ## What's inside
 
-| | macOS (`Sources/Tessera`) | Android (`android/`) |
+| | |
+|---|---|
+| 📝 **Notes** | A sheet of typing paper with a typewriter font. Type `12*3+4=` and the answer appears after the `=`. |
+| 💳 **Wallet** | Your cards as a real wallet stack. Click a card to flip it for the security code. On Android, tap a contactless card on the back of the phone to fill in its number and expiry. |
+| 🔑 **Keys** | Passwords as luggage tags, stamped **SAFE**, **WEAK** or **REUSED**. Generate strong passwords, see how long each would take to crack. |
+| 🔢 **Codes** | Two-factor (TOTP) codes as ticket stubs with a live countdown. Add them from an `otpauth://` setup link or a setup key. |
+| 🏠 **Home** | One page with everything at a glance: live codes, what needs fixing, your latest note, vault health — plus search across everything. |
+
+### Mac extras
+- **⌥⌘\ — fill a login anywhere.** Click a site's email field, press ⌥⌘\, pick the login: Tessera types the username and password for you. Nothing touches the clipboard.
+- **⌥⌘S — save a login from the page.** On a login or sign-up page, press ⌥⌘S: Tessera reads the site and email, you type the password once (or let it generate a strong one and type it into the page).
+- **⌘1–⌘5** switch sections, **⌘N** adds, **⌘F** searches.
+
+---
+
+## Install
+
+### 🍎 Mac (macOS 26 or newer)
+
+1. Download **`Tessera-1.0-mac.dmg`** from the [latest release](../../releases/latest) and open it.
+2. Drag **Tessera** onto **Applications**.
+3. The first time only: Tessera isn't from the App Store, so macOS will say it "can't be opened".
+   **Right-click Tessera → Open → Open.** (Or: System Settings → Privacy & Security → *Open Anyway*.)
+4. Unlock with **Touch ID** (or your Mac password). If macOS asks Tessera to use the Keychain, choose **Always Allow**.
+5. For ⌥⌘\ and ⌥⌘S: allow Tessera in **System Settings → Privacy & Security → Accessibility** when asked.
+
+### 🤖 Android (Android 8 or newer)
+
+1. On your phone, download **`Tessera-1.0-android.apk`** from the [latest release](../../releases/latest).
+2. Open it. If Android asks, allow your browser / Files app to **install unknown apps**, then tap **Install**.
+3. Open Tessera and unlock with your **fingerprint** (or your phone's PIN, pattern or password).
+
+> Play Protect may warn that the app is from an unknown developer — that's expected for apps installed outside the Play Store. Choose *Install anyway*.
+
+---
+
+## Move your vault from Mac to phone
+
+1. **Mac:** click **SYNC** in the top bar. A QR code starts looping, and an 8-character code is shown.
+2. **Phone:** tap the **QR** button on Home (or *Sync from Mac*) and point the camera at the Mac screen until every part is collected.
+3. **Phone:** type the 8-character code. Done — the phone now has the same notes, cards, keys and codes.
+
+The QR codes are useless without that code: everything is compressed and encrypted with AES-256-GCM using a key
+derived from it (PBKDF2-HMAC-SHA256, 200 000 rounds), and the code itself is never inside a QR.
+Syncing **replaces** what's on the phone with what's on the Mac.
+
+---
+
+## Privacy & security, in plain words
+
+| | Mac | Android |
 |---|---|---|
-| UI | SwiftUI, Liquid Glass, macOS 26+ | Jetpack Compose, Android 8+ |
-| Storage | AES-GCM, key in the login Keychain | AES-GCM, key in the Android Keystore |
-| Notes | Typewriter editor with per-letter strike animation | Same, Courier Prime font |
-| Codes | RFC 6238 TOTP, otpauth:// links | Same |
-| Extras | Auto-type (⌥⌘\\) into any app; quick-save a login from the page (⌥⌘S) | Tap a contactless card to fill its number; Google Wallet hand-off |
-| Network | none | no `INTERNET` permission at all |
+| Where data lives | `~/Library/Application Support/Tessera/vault.bin` (encrypted) | App's private storage (encrypted), excluded from backups |
+| Encryption key | Login Keychain | Android Keystore |
+| App lock | Touch ID → Mac password; relocks after 1 min away or when the screen sleeps | Fingerprint → PIN / pattern / password; relocks after 1 min away |
+| Network access | none | no `INTERNET` permission |
+| Clipboard | copied passwords and codes are cleared after 30 seconds | same, and marked sensitive so they don't show in clipboard previews |
 
-### Sync: Mac → phone with QR codes only
+---
 
-The Mac shows the whole vault as a looping sequence of QR codes (`Sync to phone`); the phone scans
-them (`Sync from Mac`) and you type an 8-character one-time code shown on the Mac. The payload is
-DEFLATE-compressed and sealed with AES-256-GCM using a key derived from that code
-(PBKDF2-HMAC-SHA256, 200 000 rounds); the code is never inside a QR. Format details are in
-`Sources/Tessera/Sync.swift`.
+## Build it yourself
 
-## Build
-
-**macOS** (Command Line Tools are enough):
+**Mac** — needs only the Xcode Command Line Tools:
 
 ```bash
-./bundle.sh                     # builds build/Tessera.app (ad-hoc signed)
-.build/release/Tessera --selftest
+./Scripts/make-signing-identity.sh   # optional, once: stable local signature so rebuilds don't re-ask the Keychain
+./bundle.sh                          # → build/Tessera.app
+.build/release/Tessera --selftest    # crypto, TOTP, sync and calculator checks
 ```
 
-**Android** (JDK 17 + Android SDK 36):
+**Android** — needs JDK 17 and the Android SDK 36:
 
 ```bash
 cd android
-./gradlew assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
-./gradlew testDebugUnitTest     # includes decoding a QR the Mac app produced
+./gradlew assembleRelease            # → app/build/outputs/apk/release/app-release.apk
+./gradlew testDebugUnitTest          # includes decoding a QR the Mac app produced
 ```
 
-**Icons** (Mac `.icns` and Android launcher icons) are rendered from code:
+**Icons** are drawn in code:
 
 ```bash
 swift Scripts/make-icon.swift && iconutil -c icns Resources/AppIcon.iconset -o Resources/AppIcon.icns
+```
+
+### Project layout
+
+```
+Sources/Tessera/     Mac app (SwiftUI)
+  Comic*.swift         design system, Home, sections, list rows
+  Vault.swift          data model, encryption, TOTP, self-test
+  Sync.swift           QR sync
+  AppLock.swift        Touch ID lock
+  AutoType.swift       ⌥⌘\ fill      QuickSave.swift  ⌥⌘S save
+  Calc.swift           notes calculator
+android/app/src/     Android app (Jetpack Compose)
+  Theme.kt Screens.kt Rows.kt Forms.kt SyncScreen.kt CardReader.kt Vault.kt Calc.kt
+Scripts/             icon renderer, signing setup
 ```
