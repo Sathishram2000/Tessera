@@ -191,19 +191,6 @@ class AppState(val store: VaultStore, private val context: Context) {
 }
 
 val LocalApp = staticCompositionLocalOf<AppState> { error("no app") }
-val LocalDark = staticCompositionLocalOf { true }
 
-fun relativeDay(ms: Double): String {
-    val d = Date(ms.toLong())
-    val cal = java.util.Calendar.getInstance()
-    val today = cal.get(java.util.Calendar.DAY_OF_YEAR) to cal.get(java.util.Calendar.YEAR)
-    cal.time = d
-    val that = cal.get(java.util.Calendar.DAY_OF_YEAR) to cal.get(java.util.Calendar.YEAR)
-    return when {
-        that == today -> SimpleDateFormat("h:mm a", Locale.getDefault()).format(d)
-        that.second == today.second && today.first - that.first == 1 -> "Yesterday"
-        else -> SimpleDateFormat("d MMM", Locale.getDefault()).format(d)
-    }
-}
 
 

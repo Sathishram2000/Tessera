@@ -471,13 +471,6 @@ fun NoteDetail(note: Note) {
     }
 }
 
-/** Typing paper for notes. */
-object Paper {
-    val sheet = hex(0xFFF8E7)
-    val ink = hex(0x1E1C22)
-    val margin = hex(0xE5484D)
-    val type = FontFamily(android.graphics.Typeface.create("serif-monospace", android.graphics.Typeface.NORMAL))
-}
 
 @Composable
 fun CardDetail(c: Card) {

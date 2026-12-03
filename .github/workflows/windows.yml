@@ -1,0 +1,36 @@
+name: Windows installer
+
+# Builds the Windows app (Compose Desktop) on a Windows machine and attaches the installer to a release.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the installer to
+        default: v1.0
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  msi:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build the installer
+        working-directory: windows
+        run: ./gradlew.bat packageMsi --no-daemon
+      - name: Attach to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          f=$(ls windows/build/compose/binaries/main/msi/*.msi)
+          cp "$f" "Tessera-${TAG#v}-windows.msi"
+          gh release upload "$TAG" "Tessera-${TAG#v}-windows.msi" --clobber

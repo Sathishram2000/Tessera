@@ -97,7 +97,7 @@ enum class Route(val title: String, val label: String, val tint: Color, val icon
 }
 
 /** Bold condensed italic poster lettering. */
-val Display = FontFamily(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD_ITALIC))
+val Display get() = Fonts.display
 
 @Composable fun LocalContentColor(): Color = if (LocalDark.current) hex(0xF6EEDC) else Comic.ink
 
@@ -174,9 +174,13 @@ fun Tag(text: String, color: Color, modifier: Modifier = Modifier) {
 fun Panel(modifier: Modifier = Modifier, fill: Color = Comic.paper(LocalDark.current), tag: String? = null,
           tagColor: Color = Comic.yellow, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val body: @Composable BoxScope.() -> Unit = {
-        Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().align(Alignment.TopStart)) {   // tag stays in the corner even when the panel is taller than its content
             if (tag != null) Tag(tag, tagColor)
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+            // text on a coloured panel follows the fill: ink on bright colours, cream on dark ones
+            val darkFill = if (fill == Comic.paper(LocalDark.current)) LocalDark.current else fill.luminance() < 0.3f
+            androidx.compose.runtime.CompositionLocalProvider(LocalDark provides darkFill) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+            }
         }
     }
     if (onClick != null) Pressable(onClick, fill, modifier, content = body)

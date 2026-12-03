@@ -76,35 +76,6 @@ fun FormPanel(title: String, tint: Color, canSave: Boolean, saveLabel: String = 
     }
 }
 
-/** Labelled field: ink box that switches to the section colour, with a thick underline, while focused. */
-@Composable
-fun ComicField(
-    label: String, value: String, onChange: (String) -> Unit, tint: Color, prompt: String = "", mono: Boolean = false,
-    secure: Boolean = false, keyboard: KeyboardType = KeyboardType.Text, modifier: Modifier = Modifier, trailing: @Composable (() -> Unit)? = null,
-) {
-    var focused by remember { mutableStateOf(false) }
-    Column(modifier) {
-        Text(label.uppercase(), fontFamily = Display, fontSize = 14.sp, color = LocalContentColor().copy(alpha = 0.7f))
-        Spacer(Modifier.height(6.dp))
-        Row(
-            Modifier.fillMaxWidth().background(Comic.paper(LocalDark.current), Comic.shape)
-                .border(2.dp, Comic.ink, Comic.shape)
-                .drawBehind { if (focused) drawRect(tint, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - 4.dp.toPx()), size = androidx.compose.ui.geometry.Size(size.width, 4.dp.toPx())) }
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.weight(1f)) {
-                if (value.isEmpty()) Text(prompt, fontSize = 15.sp, color = LocalContentColor().copy(alpha = 0.35f), fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default)
-                TextInput(value, onChange, singleLine = true,
-                    textStyle = TextStyle(fontSize = 15.sp, color = LocalContentColor(), fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default),
-                    cursorBrush = SolidColor(tint), visualTransformation = if (secure) PasswordVisualTransformation() else VisualTransformation.None,
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboard),
-                    modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused })
-            }
-            trailing?.invoke()
-        }
-    }
-}
 
 @Composable
 fun CardForm(initial: Card) {

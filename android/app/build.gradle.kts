@@ -30,6 +30,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    // code shared with the Windows app
+    sourceSets["main"].java.srcDirs("../../shared/core", "../../shared/ui")
 }
 
 dependencies {

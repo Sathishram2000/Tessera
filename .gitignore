@@ -18,3 +18,8 @@ android/local.properties
 
 # release files (published as GitHub release assets)
 dist/
+
+# Windows app build output
+windows/.gradle/
+windows/.kotlin/
+windows/build/
