@@ -20,11 +20,16 @@ struct SectionPage: View {
                     .scrollIndicators(.never)
                 }
                 .frame(width: 330)
-                ScrollView {
-                    detail.padding(.trailing, 6).padding(.bottom, 8)
+                if route == .notes {
+                    // the note page fills the whole column; its editor scrolls inside
+                    detail.padding(.trailing, 6).padding(.bottom, 8).frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        detail.padding(.trailing, 6).padding(.bottom, 8)
+                    }
+                    .scrollIndicators(.never)
+                    .frame(maxWidth: .infinity)
                 }
-                .scrollIndicators(.never)
-                .frame(maxWidth: .infinity)
             }
         }
     }
@@ -181,26 +186,57 @@ struct NoteDetail: View {
     let onDelete: () -> Void
     @FocusState private var titleFocused: Bool
 
+    /// A sheet of typing paper: always cream with ink type (also in dark mode), a red margin rule and punched holes.
+    static let paper = Color(hex: 0xFFF8E7), type = Color(hex: 0x1E1C22), margin = Color(hex: 0xE5484D)
+    static func typewriter(_ size: CGFloat, bold: Bool = false) -> Font {
+        .custom(bold ? "AmericanTypewriter-Bold" : "AmericanTypewriter", size: size)
+    }
+
     var body: some View {
         let words = note.body.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).count
-        Panel(tag: "1 · Note", pad: 24) {
-            VStack(alignment: .leading, spacing: 14) {
-                TextField("", text: $note.title, prompt: Text("TITLE"), axis: .vertical)
-                    .textFieldStyle(.plain).font(.display(38)).focused($titleFocused)
-                    .onSubmit { titleFocused = false }
-                Rectangle().fill(Ink.ink).frame(height: Ink.line)
-                TextEditor(text: $note.body)
-                    .font(.system(size: 16)).lineSpacing(5)
-                    .scrollContentBackground(.hidden)
-                    .frame(minHeight: 340)
-                Rectangle().fill(Ink.ink).frame(height: Ink.line)
-                HStack {
-                    Text("\(words) word\(words == 1 ? "" : "s") · last typed \(relativeDay(note.updated))".uppercased()).font(.display(15))
-                    Spacer()
-                    Button("Delete", action: onDelete).buttonStyle(.comic(Ink.pink, size: 15, height: 34))
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                Tag(text: "1 · Note", color: Ink.yellow)
+                Spacer()
+                Text(relativeDay(note.updated).uppercased())
+                    .font(Self.typewriter(12, bold: true)).foregroundStyle(Self.margin)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Self.margin, lineWidth: 2))
+                    .rotationEffect(.degrees(-4))
+                    .padding(.trailing, 18).padding(.top, 10)
             }
+            HStack(alignment: .top, spacing: 0) {
+                // punched holes down the left edge
+                VStack(spacing: 46) {
+                    ForEach(0..<12, id: \.self) { _ in
+                        Circle().fill(Ink.bg).frame(width: 16, height: 16).overlay(Circle().strokeBorder(Ink.ink, lineWidth: 2))
+                    }
+                }
+                .padding(.top, 20).frame(width: 46).frame(maxHeight: .infinity, alignment: .top).clipped()
+                Rectangle().fill(Self.margin.opacity(0.75)).frame(width: 2)
+                VStack(alignment: .leading, spacing: 12) {
+                    TextField("", text: $note.title, prompt: Text("Title").foregroundStyle(Self.type.opacity(0.3)), axis: .vertical)
+                        .textFieldStyle(.plain).font(Self.typewriter(32, bold: true)).foregroundStyle(Self.type)
+                        .focused($titleFocused).onSubmit { titleFocused = false }
+                    Rectangle().fill(Self.type).frame(height: 2)
+                    TextEditor(text: $note.body)
+                        .font(Self.typewriter(17)).foregroundStyle(Self.type).lineSpacing(8)
+                        .scrollContentBackground(.hidden).scrollIndicators(.never)
+                        .frame(maxHeight: .infinity)
+                    HStack {
+                        Text("\(words) word\(words == 1 ? "" : "s") · \(note.body.count) characters")
+                            .font(Self.typewriter(13)).foregroundStyle(Self.type.opacity(0.55))
+                        Spacer()
+                        Button("Delete", action: onDelete).buttonStyle(.comic(Ink.pink, size: 15, height: 34))
+                    }
+                }
+                .padding(.horizontal, 26).padding(.top, 14).padding(.bottom, 20)
+                .environment(\.colorScheme, .light)   // cream paper: keep caret and selection readable in dark mode
+            }
+            .frame(maxHeight: .infinity)
         }
+        .tint(Self.margin)
+        .comicBox(Self.paper)
         .onAppear { if note.title.isEmpty && note.body.isEmpty { titleFocused = true } }
     }
 }

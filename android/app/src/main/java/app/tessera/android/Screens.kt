@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -414,28 +415,46 @@ fun NoteDetail(note: Note) {
         DetailBar("Note", Comic.yellow, { leave() }) {
             IconBlock(Icons.Filled.Delete, "Delete", Comic.pink) { app.store.update { v -> v.copy(notes = v.notes.filter { it.id != note.id }) }; app.openId = null }
         }
-        Column(Modifier.padding(start = 16.dp, end = 20.dp, bottom = 20.dp).fillMaxSize().comic(Comic.paper(LocalDark.current))) {
-            Tag("1 · ${relativeDay(note.updated)}", Comic.yellow)
-            Column(Modifier.padding(16.dp).fillMaxSize()) {
-                Box {
-                    if (title.isEmpty()) Text("TITLE", fontFamily = Display, fontSize = 30.sp, color = LocalContentColor().copy(alpha = 0.3f))
-                    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-                    LaunchedEffect(note.id) { if (note.title.isEmpty() && note.body.isEmpty()) runCatching { focus.requestFocus() } }
-                    TextInput(title, { title = it; save() }, singleLine = true,
-                        textStyle = TextStyle(fontFamily = Display, fontSize = 30.sp, color = LocalContentColor()),
-                        cursorBrush = SolidColor(Comic.pink), modifier = Modifier.fillMaxWidth().focusRequester(focus))
+        // a sheet of typing paper: cream with ink type in both modes, red margin rule, typewriter face
+        Column(Modifier.padding(start = 16.dp, end = 20.dp, bottom = 20.dp).fillMaxSize().comic(Paper.sheet)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Tag("1 · NOTE", Comic.yellow)
+                Spacer(Modifier.weight(1f))
+                Text(relativeDay(note.updated).uppercase(), Modifier.padding(end = 14.dp).rotate(-4f)
+                    .border(2.dp, Paper.margin, androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
+                    fontFamily = Paper.type, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Paper.margin)
+            }
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.padding(start = 26.dp).width(2.dp).fillMaxHeight().background(Paper.margin.copy(alpha = 0.7f)))
+                Column(Modifier.padding(start = 14.dp, end = 16.dp, top = 12.dp, bottom = 14.dp).fillMaxSize()) {
+                    Box {
+                        if (title.isEmpty()) Text("Title", fontFamily = Paper.type, fontWeight = FontWeight.Bold, fontSize = 26.sp, color = Paper.ink.copy(alpha = 0.3f))
+                        val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                        LaunchedEffect(note.id) { if (note.title.isEmpty() && note.body.isEmpty()) runCatching { focus.requestFocus() } }
+                        TextInput(title, { title = it; save() }, singleLine = true,
+                            textStyle = TextStyle(fontFamily = Paper.type, fontWeight = FontWeight.Bold, fontSize = 26.sp, color = Paper.ink),
+                            cursorBrush = SolidColor(Paper.margin), modifier = Modifier.fillMaxWidth().focusRequester(focus))
+                    }
+                    Box(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(2.dp).background(Paper.ink))
+                    Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                        if (body.isEmpty()) Text("Start typing…", fontFamily = Paper.type, fontSize = 17.sp, color = Paper.ink.copy(alpha = 0.35f))
+                        TextInput(body, { body = it; save() }, textStyle = TextStyle(fontFamily = Paper.type, fontSize = 17.sp, lineHeight = 28.sp, color = Paper.ink),
+                            cursorBrush = SolidColor(Paper.margin), modifier = Modifier.fillMaxWidth())
+                    }
+                    Text("${body.split(Regex("\\s+")).count { it.isNotEmpty() }} words · ${body.length} characters",
+                        fontFamily = Paper.type, fontSize = 12.sp, color = Paper.ink.copy(alpha = 0.55f), modifier = Modifier.padding(top = 8.dp))
                 }
-                Box(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(3.dp).background(Comic.ink))
-                Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    if (body.isEmpty()) Text("Start typing…", fontSize = 17.sp, color = LocalContentColor().copy(alpha = 0.35f))
-                    TextInput(body, { body = it; save() }, textStyle = TextStyle(fontSize = 17.sp, lineHeight = 26.sp, color = LocalContentColor()),
-                        cursorBrush = SolidColor(Comic.pink), modifier = Modifier.fillMaxWidth())
-                }
-                Text("${body.split(Regex("\\s+")).count { it.isNotEmpty() }} WORDS · ${body.length} CHARACTERS",
-                    fontFamily = Display, fontSize = 13.sp, color = LocalContentColor().copy(alpha = 0.55f), modifier = Modifier.padding(top = 8.dp))
             }
         }
     }
+}
+
+/** Typing paper for notes. */
+object Paper {
+    val sheet = hex(0xFFF8E7)
+    val ink = hex(0x1E1C22)
+    val margin = hex(0xE5484D)
+    val type = FontFamily(android.graphics.Typeface.create("serif-monospace", android.graphics.Typeface.NORMAL))
 }
 
 @Composable
