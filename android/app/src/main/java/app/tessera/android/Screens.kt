@@ -181,124 +181,138 @@ fun Modifier.arrive(index: Int) = composed {
 
 private val pagePadding = PaddingValues(start = 16.dp, end = 20.dp, top = 8.dp, bottom = 110.dp)
 
-// MARK: Home — one comic page
+// MARK: Home — search, hero, the four sections as a 2×2 comic grid, then what needs attention
 
 @Composable
 fun HomeScreen() {
     val app = LocalApp.current
-    val dark = LocalDark.current
     val v = app.store.vault
     val reused = v.reusedIds
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pagePadding), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pagePadding), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Logo()
             Spacer(Modifier.weight(1f))
-            Tag(SimpleDateFormat("EEE d MMM · HH:mm", Locale.getDefault()).format(Date(app.now)), Comic.yellow)
+            IconBlock(Icons.Filled.QrCodeScanner, "Sync from Mac", Comic.yellow) { app.syncing = true }
         }
+        SearchBox(app.query, { app.query = it }, "Search everything", Comic.pink)
         app.store.loadError?.let { Bubble(it, fill = Comic.pink) }
 
-        // 1. hero
-        Box(Modifier.fillMaxWidth().height(170.dp).arrive(0).comic(Comic.pink)) {
+        if (app.query.isNotBlank()) { SearchResults(app.query.trim()); return@Column }
+
+        // hero
+        Box(Modifier.fillMaxWidth().height(128.dp).arrive(0).comic(Comic.pink)) {
             Sunburst(Modifier.fillMaxSize())
             Row(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedDisplay("${v.count}", 92.sp, Comic.yellow)
+                OutlinedDisplay("${v.count}", 72.sp, Comic.yellow)
                 Spacer(Modifier.width(14.dp))
                 Column {
-                    Text("THINGS SEALED\nIN YOUR VAULT", fontFamily = Display, fontSize = 26.sp, lineHeight = 26.sp, color = Color.White,
+                    Text("SEALED IN\nYOUR VAULT", fontFamily = Display, fontSize = 24.sp, lineHeight = 24.sp, color = Color.White,
                         style = TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Comic.ink, androidx.compose.ui.geometry.Offset(4f, 4f))))
-                    Spacer(Modifier.height(6.dp))
-                    Text("AES-256 · offline · nothing leaves this phone", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Spacer(Modifier.height(4.dp))
+                    Text("AES-256 · offline · this phone only", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             }
         }
 
-        // 2. live codes
-        Panel(Modifier.fillMaxWidth().arrive(1), Comic.forest, "1 · LIVE CODES", Comic.yellow) {
-            val accs = v.otps.take(3)
-            if (accs.isEmpty()) Bubble("No codes yet — scan a QR from Codes and they tick here.")
-            accs.forEachIndexed { i, a ->
-                val code = TOTP.code(a.secret, app.now, a.digits, a.period)
-                val first = i == 0
-                Row(Modifier.fillMaxWidth().background(if (first) Comic.yellow else Color.Transparent, Comic.shape)
-                    .border(2.dp, if (first) Comic.ink else Color.White, Comic.shape)
-                    .clickable { code?.let { app.copy(it, "${a.issuer} code") } }
-                    .padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val ink = if (first) Comic.ink else Color.White
-                    Text(a.issuer.ifEmpty { "Account" }, Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = ink, maxLines = 1)
-                    Text(code?.let(::spaced) ?: "—", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = ink)
-                    Spacer(Modifier.width(10.dp))
-                    Text("${TOTP.secondsLeft(a.period, app.now)}s", fontFamily = Display, fontSize = 14.sp, color = ink.copy(alpha = 0.7f))
-                }
-            }
-        }
-
-        // 3. to fix
+        // the four sections
         val issues = v.logins.filter { Strength.isWeak(it.password) || it.id in reused }
-        Panel(Modifier.fillMaxWidth().arrive(2), tag = "TO FIX", tagColor = Comic.pink) {
-            if (issues.isEmpty()) {
-                Text("1. Weak passwords", fontSize = 15.sp, color = LocalContentColor().copy(alpha = 0.45f), textDecoration = TextDecoration.LineThrough)
-                Text("2. Reused passwords", fontSize = 15.sp, color = LocalContentColor().copy(alpha = 0.45f), textDecoration = TextDecoration.LineThrough)
-                Bubble(if (v.logins.isEmpty()) "Tessera: add your first key and I'll keep an eye on it." else "Tessera: every key is healthy. Nice!")
-            } else {
-                issues.take(4).forEachIndexed { i, l ->
-                    Row(Modifier.fillMaxWidth().clickable { app.go(Route.Passwords, l.id) }, verticalAlignment = Alignment.CenterVertically) {
-                        Text("${i + 1}. ${l.site}", Modifier.weight(1f), fontSize = 15.sp, color = LocalContentColor(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (l.id in reused) "REUSED" else "WEAK", Modifier.background(Comic.yellow).padding(horizontal = 6.dp, vertical = 2.dp),
-                            fontFamily = Display, fontSize = 13.sp, color = Comic.ink)
-                    }
-                }
-                Bubble("Tessera: ${issues.first().site} first, it's your weakest!")
+        val latest = v.notes.maxByOrNull { it.updated }
+        val firstCode = v.otps.firstOrNull()?.let { TOTP.code(it.secret, app.now, it.digits, it.period) }
+        Row(Modifier.arrive(1), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            SectionTile(Route.Notes, v.notes.size, latest?.title?.ifEmpty { "Untitled" } ?: "Start writing", Modifier.weight(1f))
+            SectionTile(Route.Cards, v.cards.size, v.cards.firstOrNull()?.let { "${it.brand} •• ${it.last4}" } ?: "Add a card", Modifier.weight(1f))
+        }
+        Row(Modifier.arrive(2), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            SectionTile(Route.Passwords, v.logins.size, if (v.logins.isEmpty()) "Add a key" else if (issues.isEmpty()) "All safe" else "${issues.size} to fix", Modifier.weight(1f))
+            SectionTile(Route.Codes, v.otps.size, firstCode?.let(::spaced) ?: "Add a code", Modifier.weight(1f), mono = firstCode != null)
+        }
+
+        // live codes
+        if (v.otps.isNotEmpty()) {
+            Tag("Live codes · tap to copy", Comic.yellow, Modifier.arrive(3))
+            v.otps.take(2).forEachIndexed { i, a ->
+                CodeTicket(a, app.now, { TOTP.code(a.secret, app.now, a.digits, a.period)?.let { app.copy(it, "${a.issuer} code") } },
+                    Modifier.arrive(4 + i), highlight = i == 0)
             }
         }
 
-        // 4. power levels
-        Panel(Modifier.fillMaxWidth().arrive(3), Comic.teal, "VAULT POWER", Comic.yellow) {
+        // to fix
+        if (issues.isNotEmpty()) {
+            Tag("To fix", Comic.pink, Modifier.arrive(6))
+            issues.take(3).forEach { l -> KeyTagRow(l, l.id in reused, { app.go(Route.Passwords, l.id) }, Modifier.arrive(7)) }
+        }
+
+        // latest note
+        if (latest != null) {
+            Tag("Latest note", Comic.yellow, Modifier.arrive(8))
+            NoteSlip(latest, 0, { app.go(Route.Notes, latest.id) }, Modifier.arrive(9))
+        }
+
+        // vault power
+        Panel(Modifier.fillMaxWidth().arrive(10), Comic.teal, "Vault power", Comic.yellow) {
             val strength = if (v.logins.isEmpty()) 0f else v.logins.sumOf { Strength.score(it.password) } / (4f * v.logins.size)
             val covered = if (v.logins.isEmpty()) 0f else v.logins.count { l -> v.otps.any { o -> o.issuer.isNotBlank() && l.site.contains(o.issuer, true) } }.toFloat() / v.logins.size
-            val week = System.currentTimeMillis() - 7 * 86_400_000L
-            val fresh = if (v.notes.isEmpty()) 0f else v.notes.count { it.updated > week }.toFloat() / v.notes.size
             PowerBar("Password strength ${(strength * 100).toInt()}%", strength, Comic.yellow)
             PowerBar("2FA coverage ${(covered * 100).toInt()}%", covered, Comic.pink)
-            PowerBar("Notes touched this week ${(fresh * 100).toInt()}%", fresh, Comic.ink)
-        }
-
-        // 5. latest note
-        val note = v.notes.maxByOrNull { it.updated }
-        Panel(Modifier.fillMaxWidth().arrive(4), tag = "2 · LATEST NOTE", onClick = { if (note != null) app.go(Route.Notes, note.id) else app.newNote() }) {
-            if (note == null) Bubble("A blank page! Tap to write your first note.")
-            else {
-                Text(note.title.ifEmpty { "Untitled" }.uppercase(), fontFamily = Display, fontSize = 24.sp, color = LocalContentColor(), maxLines = 1)
-                if (note.body.isNotBlank()) Text(note.body, fontSize = 14.sp, color = LocalContentColor().copy(alpha = 0.75f), maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text("LAST TYPED ${relativeDay(note.updated).uppercase()}!", Modifier.rotate(-2f), fontFamily = Display, fontSize = 22.sp, color = Comic.pink)
-            }
-        }
-
-        // 6. wallet
-        Panel(Modifier.fillMaxWidth().arrive(5), Comic.pink, "3 · WALLET", Comic.yellow) {
-            if (v.cards.isEmpty()) Bubble("Empty wallet. Add a card — or tap one on the back of the phone.")
-            v.cards.take(3).forEach { c ->
-                RowBox(c.nickname.ifEmpty { c.brand }, "•••• ${c.last4}", c.brand, Comic.cardFills[Math.floorMod(c.style, 5)], { app.go(Route.Cards, c.id) },
-                    trailing = c.expiry, mono = true)
-            }
-        }
-
-        // 7. keys
-        Panel(Modifier.fillMaxWidth().arrive(6), Comic.yellow, "4 · KEYS", Comic.yellow) {
-            Bubble("Hint: open a key to copy its password. It clears from the clipboard after 30 seconds.")
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ComicButton("Add key", Comic.ink, Modifier.weight(1f)) { app.sheet = Sheet.LoginEdit(Login()) }
-                ComicButton("Open keys", Color.White, Modifier.weight(1f)) { app.go(Route.Passwords) }
-            }
-        }
-
-        Row(Modifier.arrive(7), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ComicButton("+ New note!", Comic.yellow, Modifier.weight(1.3f), size = 22.sp) { app.newNote() }
-            ComicButton("Sync", Comic.paper(dark), Modifier.weight(1f), Icons.Filled.QrCodeScanner, size = 22.sp) { app.syncing = true }
         }
     }
 }
 
-// MARK: Sections — big title, search, rows
+/** One section on the Home grid: its colour, icon, count and a live one-liner. */
+@Composable
+private fun SectionTile(r: Route, count: Int, line: String, modifier: Modifier, mono: Boolean = false) {
+    val app = LocalApp.current
+    val ink = Comic.on(r.tint)
+    Pressable({ app.go(r) }, r.tint, modifier.height(140.dp)) {
+        Column(Modifier.fillMaxSize().padding(14.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Box(Modifier.size(36.dp).background(Comic.ink, Comic.shape), contentAlignment = Alignment.Center) {
+                    Icon(r.icon, null, tint = r.tint, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                OutlinedDisplay("$count", 34.sp, Color.White)
+            }
+            Spacer(Modifier.weight(1f))
+            Text(r.label, fontFamily = Display, fontSize = 24.sp, color = ink)
+            Text(line, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ink.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default)
+        }
+    }
+}
+
+/** Search across every section, results shown as the same objects as the lists. */
+@Composable
+private fun SearchResults(q: String) {
+    val app = LocalApp.current
+    val v = app.store.vault
+    val reused = v.reusedIds
+    val notes = v.notes.filter { "${it.title} ${it.body}".contains(q, true) }.sortedByDescending { it.updated }
+    val cards = v.cards.filter { "${it.nickname} ${it.holder} ${it.brand}".contains(q, true) }
+    val keys = v.logins.filter { "${it.site} ${it.username}".contains(q, true) }
+    val codes = v.otps.filter { "${it.issuer} ${it.account}".contains(q, true) }
+    if (notes.isEmpty() && cards.isEmpty() && keys.isEmpty() && codes.isEmpty()) {
+        Bubble("Nothing matches \"$q\". Try a site, a card name or a word from a note.")
+        return
+    }
+    @Composable fun header(r: Route, n: Int) = Tag("${r.label} · $n", r.tint)
+    if (notes.isNotEmpty()) { header(Route.Notes, notes.size); notes.forEachIndexed { i, n -> NoteSlip(n, i, { app.go(Route.Notes, n.id) }) } }
+    if (cards.isNotEmpty()) { header(Route.Cards, cards.size); cards.forEach { c -> WalletSlot(c, { app.go(Route.Cards, c.id) }) } }
+    if (keys.isNotEmpty()) { header(Route.Passwords, keys.size); keys.forEach { l -> KeyTagRow(l, l.id in reused, { app.go(Route.Passwords, l.id) }) } }
+    if (codes.isNotEmpty()) { header(Route.Codes, codes.size); codes.forEach { a -> CodeTicket(a, app.now, { app.go(Route.Codes, a.id) }) } }
+}
+
+/** Stacks children so each one overlaps the previous, leaving [step] of it showing — the wallet. */
+@Composable
+fun Overlap(step: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(content) { ms, c ->
+        val ps = ms.map { it.measure(c.copy(minHeight = 0)) }
+        val st = step.roundToPx()
+        val h = if (ps.isEmpty()) 0 else st * (ps.size - 1) + ps.last().height
+        layout(c.maxWidth, h) { ps.forEachIndexed { i, p -> p.place(0, i * st) } }
+    }
+}
+
+// MARK: Sections — big title, search, the section's own objects
 
 @Composable
 fun SectionScreen(route: Route) {
@@ -313,27 +327,28 @@ fun SectionScreen(route: Route) {
             Spacer(Modifier.width(12.dp))
             Tag("$count", Comic.yellow)
         }
-        if (count > 0) SearchBox(app.query, { app.query = it }, "Search ${route.label.lowercase()}", route.tint, Modifier.padding(start = 16.dp, end = 20.dp, bottom = 14.dp))
-        LazyColumn(contentPadding = pagePadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (count > 0) SearchBox(app.query, { app.query = it }, "Search ${route.label.lowercase()}", route.tint, Modifier.padding(start = 16.dp, end = 20.dp, bottom = 6.dp))
+        LazyColumn(contentPadding = pagePadding, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             when (route) {
                 Route.Notes -> itemsIndexed(v.notes.filter { hit("${it.title} ${it.body}") }.sortedByDescending { it.updated }, key = { _, n -> n.id }) { i, n ->
-                    RowBox(n.title.ifEmpty { "Untitled" }, n.body.lineSequence().firstOrNull().orEmpty(), n.title.ifEmpty { "¶" }, Comic.yellow,
-                        { app.openId = n.id }, trailing = relativeDay(n.updated), modifier = Modifier.arrive(minOf(i, 8)))
+                    NoteSlip(n, i, { app.openId = n.id }, Modifier.arrive(minOf(i, 8)))
                 }
-                Route.Cards -> itemsIndexed(v.cards.filter { hit("${it.nickname} ${it.holder} ${it.brand}") }, key = { _, c -> c.id }) { i, c ->
-                    RowBox(c.nickname.ifEmpty { c.brand }, "•••• ${c.last4}", c.brand, Comic.cardFills[Math.floorMod(c.style, 5)], { app.openId = c.id },
-                        trailing = c.expiry, mono = true, modifier = Modifier.arrive(minOf(i, 8)))
+                Route.Cards -> item {
+                    // wallet: each card tucked behind the next, its top strip showing
+                    Overlap(66.dp) {
+                        v.cards.filter { hit("${it.nickname} ${it.holder} ${it.brand}") }.forEachIndexed { i, c ->
+                            WalletSlot(c, { app.openId = c.id }, Modifier.arrive(minOf(i, 8)))
+                        }
+                    }
                 }
                 Route.Passwords -> {
                     val reused = v.reusedIds
                     itemsIndexed(v.logins.filter { hit("${it.site} ${it.username}") }.sortedBy { it.site.lowercase() }, key = { _, l -> l.id }) { i, l ->
-                        RowBox(l.site, l.username, l.site, Comic.teal, { app.openId = l.id },
-                            trailing = if (Strength.isWeak(l.password)) "WEAK" else if (l.id in reused) "REUSED" else "", modifier = Modifier.arrive(minOf(i, 8)))
+                        KeyTagRow(l, l.id in reused, { app.openId = l.id }, Modifier.arrive(minOf(i, 8)))
                     }
                 }
                 else -> itemsIndexed(v.otps.filter { hit("${it.issuer} ${it.account}") }, key = { _, a -> a.id }) { i, a ->
-                    RowBox(a.issuer.ifEmpty { "Account" }, a.account, a.issuer, Comic.violet, { app.openId = a.id },
-                        trailing = TOTP.code(a.secret, app.now, a.digits, a.period)?.let(::spaced).orEmpty(), mono = true, modifier = Modifier.arrive(minOf(i, 8)))
+                    CodeTicket(a, app.now, { app.openId = a.id }, Modifier.arrive(minOf(i, 8)))
                 }
             }
             if (count == 0) item {

@@ -15,7 +15,7 @@ struct SectionPage: View {
             HStack(alignment: .top, spacing: 26) {
                 Panel(tag: "All \(route.title) · \(store.count(route))", pad: 14) {
                     ScrollView {
-                        LazyVStack(spacing: 10) { rows }.padding(.trailing, 4).padding(.bottom, 4)
+                        rows.padding(.trailing, 8).padding(.leading, 2).padding(.top, 4).padding(.bottom, 10)
                     }
                     .scrollIndicators(.never)
                 }
@@ -40,67 +40,40 @@ struct SectionPage: View {
         let v = store.vault
         switch route {
         case .notes:
-            ForEach(v.notes.filter { hit("\($0.title) \($0.body)") }.sorted { $0.updated > $1.updated }) { n in
-                row(ui.note == n.id, select: { ui.note = n.id }, delete: { store.delete(n, in: \.notes) }) {
-                    IconSquare(letter: n.title.isEmpty ? "¶" : n.title, fill: Ink.yellow)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(n.title.isEmpty ? "Untitled" : n.title).font(.system(size: 15, weight: .bold)).lineLimit(1)
-                        Text(n.body.split(separator: "\n").first.map(String.init) ?? "No text").font(.system(size: 12)).opacity(0.65).lineLimit(1)
-                    }
-                    Spacer(minLength: 4)
-                    Text(relativeDay(n.updated)).font(.system(size: 11, weight: .semibold)).opacity(0.6)
+            VStack(spacing: 14) {
+                ForEach(Array(v.notes.filter { hit("\($0.title) \($0.body)") }.sorted { $0.updated > $1.updated }.enumerated()), id: \.element.id) { i, n in
+                    pick(NoteSlip(note: n, selected: ui.note == n.id, index: i), select: { ui.note = n.id }, delete: { store.delete(n, in: \.notes) })
                 }
             }
         case .cards:
-            ForEach(v.cards.filter { hit("\($0.nickname) \($0.holder) \($0.brand)") }) { c in
-                row(ui.card == c.id, select: { ui.card = c.id }, delete: { store.delete(c, in: \.cards) }) {
-                    IconSquare(symbol: "creditcard.fill", fill: cardFills[c.style % cardFills.count])
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(c.nickname.isEmpty ? c.brand : c.nickname).font(.system(size: 15, weight: .bold)).lineLimit(1)
-                        Text("•••• \(c.last4)").font(.system(size: 12, design: .monospaced)).opacity(0.65)
-                    }
-                    Spacer(minLength: 4)
-                    Text(c.brand.uppercased()).font(.display(14))
+            // wallet: each card tucked behind the next, its top strip showing
+            VStack(spacing: -66) {
+                ForEach(v.cards.filter { hit("\($0.nickname) \($0.holder) \($0.brand)") }) { c in
+                    pick(WalletSlot(card: c, selected: ui.card == c.id), select: { ui.card = c.id }, delete: { store.delete(c, in: \.cards) })
                 }
             }
+            .padding(.trailing, 18)
         case .passwords:
             let reused = v.reusedIDs
-            ForEach(v.logins.filter { hit("\($0.site) \($0.username)") }.sorted { $0.site.lowercased() < $1.site.lowercased() }) { l in
-                row(ui.login == l.id, select: { ui.login = l.id }, delete: { store.delete(l, in: \.logins) }) {
-                    IconSquare(letter: l.site.isEmpty ? "?" : l.site, fill: Ink.teal)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(l.site).font(.system(size: 15, weight: .bold)).lineLimit(1)
-                        Text(l.username).font(.system(size: 12)).opacity(0.65).lineLimit(1)
-                    }
-                    Spacer(minLength: 4)
-                    if Strength.isWeak(l.password) || reused.contains(l.id) {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Ink.pink)
-                    }
+            VStack(spacing: 14) {
+                ForEach(v.logins.filter { hit("\($0.site) \($0.username)") }.sorted { $0.site.lowercased() < $1.site.lowercased() }) { l in
+                    pick(KeyTagRow(login: l, selected: ui.login == l.id, reused: reused.contains(l.id)), select: { ui.login = l.id }, delete: { store.delete(l, in: \.logins) })
                 }
             }
         default:
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                VStack(spacing: 10) {
+                VStack(spacing: 14) {
                     ForEach(v.otps.filter { hit("\($0.issuer) \($0.account)") }) { a in
-                        row(ui.code == a.id, select: { ui.code = a.id }, delete: { store.delete(a, in: \.otps) }) {
-                            IconSquare(letter: a.issuer.isEmpty ? "?" : a.issuer, fill: Ink.violet)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(a.issuer.isEmpty ? "Account" : a.issuer).font(.system(size: 15, weight: .bold)).lineLimit(1)
-                                Text(a.account).font(.system(size: 12)).opacity(0.65).lineLimit(1)
-                            }
-                            Spacer(minLength: 4)
-                            Text(TOTP.code(secret: a.secret, date: ctx.date, digits: a.digits, period: a.period).map(spaced) ?? "")
-                                .font(.system(size: 13, weight: .bold, design: .monospaced))
-                        }
+                        pick(CodeTicket(account: a, date: ctx.date, selected: ui.code == a.id), select: { ui.code = a.id }, delete: { store.delete(a, in: \.otps) })
                     }
                 }
             }
         }
     }
 
-    private func row<C: View>(_ selected: Bool, select: @escaping () -> Void, delete: @escaping () -> Void, @ViewBuilder content: () -> C) -> some View {
-        RowBox(selected: selected) { content() }
-            .onTapGesture(perform: select)
+    private func pick<C: View>(_ row: C, select: @escaping () -> Void, delete: @escaping () -> Void) -> some View {
+        row.contentShape(.rect).modifier(HoverLift())
+            .onTapGesture { withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { select() } }
             .contextMenu { Button("Delete", role: .destructive, action: delete) }
     }
 
