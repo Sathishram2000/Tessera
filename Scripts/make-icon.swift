@@ -1,61 +1,79 @@
-// Renders the Tessera app icon → Resources/AppIcon.icns
-// Run: swift Scripts/make-icon.swift
+// Renders the Tessera app icon (comic style) → Resources/AppIcon.icns + Android launcher mipmaps
+// Run: swift Scripts/make-icon.swift && iconutil -c icns Resources/AppIcon.iconset -o Resources/AppIcon.icns
 import SwiftUI
 import AppKit
 
 func c(_ h: UInt32) -> Color {
     Color(.sRGB, red: Double((h >> 16) & 0xFF) / 255, green: Double((h >> 8) & 0xFF) / 255, blue: Double(h & 0xFF) / 255)
 }
+let ink = c(0x121114), yellow = c(0xFFD23F), pink = c(0xF0457A), rays = c(0xF46A95)
 
 struct Keyhole: Shape {
     func path(in r: CGRect) -> Path {
         var p = Path()
-        let d = r.width * 0.42
-        p.addEllipse(in: CGRect(x: r.midX - d / 2, y: r.minY + r.height * 0.12, width: d, height: d))
-        let top = r.minY + r.height * 0.12 + d * 0.75
-        p.move(to: CGPoint(x: r.midX - d * 0.2, y: top))
-        p.addLine(to: CGPoint(x: r.midX + d * 0.2, y: top))
-        p.addLine(to: CGPoint(x: r.midX + d * 0.34, y: r.maxY - r.height * 0.12))
-        p.addLine(to: CGPoint(x: r.midX - d * 0.34, y: r.maxY - r.height * 0.12))
+        let d = r.width * 0.62
+        p.addEllipse(in: CGRect(x: r.midX - d / 2, y: r.minY, width: d, height: d))
+        let top = r.minY + d * 0.7
+        p.move(to: CGPoint(x: r.midX - d * 0.22, y: top))
+        p.addLine(to: CGPoint(x: r.midX + d * 0.22, y: top))
+        p.addLine(to: CGPoint(x: r.midX + d * 0.4, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.midX - d * 0.4, y: r.maxY))
         p.closeSubpath()
         return p
     }
 }
 
-/// The mark: a single gradient tile (a tessera) on its point, with a white keyhole.
-struct Mark: View {
+/// Pink comic sunburst, rays fanning from just left of centre.
+struct Burst: View {
     var body: some View {
-        let tile = RoundedRectangle(cornerRadius: 92, style: .continuous)
-        ZStack {
-            tile.fill(LinearGradient(colors: [c(0xB28CFF), c(0x6A5BFF), c(0x3FC8FF)], startPoint: .topLeading, endPoint: .bottomTrailing))
-            tile.fill(LinearGradient(colors: [.white.opacity(0.28), .clear], startPoint: .topLeading, endPoint: .center))
-            Keyhole().fill(.white).frame(width: 210, height: 290).rotationEffect(.degrees(-45))
+        Canvas { ctx, size in
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(pink))
+            let o = CGPoint(x: size.width * 0.42, y: size.height * 0.55), r = size.width * 1.5
+            for i in stride(from: 0, to: 32, by: 2) {
+                let a0 = Double(i) * .pi / 16, a1 = Double(i + 1) * .pi / 16
+                var p = Path()
+                p.move(to: o)
+                p.addLine(to: CGPoint(x: o.x + r * cos(a0), y: o.y + r * sin(a0)))
+                p.addLine(to: CGPoint(x: o.x + r * cos(a1), y: o.y + r * sin(a1)))
+                p.closeSubpath()
+                ctx.fill(p, with: .color(rays))
+            }
         }
-        .frame(width: 420, height: 420)
-        .rotationEffect(.degrees(45))
-        .shadow(color: c(0x6A5BFF).opacity(0.3), radius: 28, y: 18)
     }
 }
 
-/// One bold mark on white, like the VS Code or MongoDB icons. Nothing else.
+/// The mark: a yellow tile (a tessera), ink-outlined with a hard shadow, tilted, with an ink keyhole.
+struct Mark: View {
+    var plain = false
+    var body: some View {
+        let tile = RoundedRectangle(cornerRadius: 46, style: .continuous)
+        ZStack {
+            if !plain { tile.fill(ink).offset(x: 30, y: 30) }
+            tile.fill(plain ? .white : yellow)
+            if !plain { tile.strokeBorder(ink, lineWidth: 26) }
+            Keyhole().fill(plain ? .black : ink).frame(width: 170, height: 250)
+        }
+        .frame(width: 430, height: 430)
+        .rotationEffect(.degrees(-8))
+    }
+}
+
+/// macOS plate: sunburst inside a thick ink frame.
 struct Icon: View {
     var body: some View {
         let plate = RoundedRectangle(cornerRadius: 186, style: .continuous)
-        ZStack {
-            plate.fill(LinearGradient(colors: [c(0xFFFFFF), c(0xEEEFF5)], startPoint: .top, endPoint: .bottom))
-            Mark()
-        }
-        .frame(width: 824, height: 824)
-        .clipShape(plate)
-        .overlay(plate.strokeBorder(.black.opacity(0.06), lineWidth: 3))
-        .shadow(color: .black.opacity(0.35), radius: 24, y: 14)
-        .frame(width: 1024, height: 1024)
+        ZStack { Burst(); Mark().offset(x: -10, y: -10) }
+            .frame(width: 824, height: 824)
+            .clipShape(plate)
+            .overlay(plate.strokeBorder(ink, lineWidth: 30))
+            .shadow(color: .black.opacity(0.3), radius: 20, y: 12)
+            .frame(width: 1024, height: 1024)
     }
 }
 
-/// Android adaptive-icon foreground: the mark alone on transparent, inside the 66% safe zone.
-struct AndroidForeground: View {
-    var body: some View { Mark().scaleEffect(1.0).frame(width: 1024, height: 1024) }
+@MainActor func png(_ v: some View, _ px: CGFloat, _ url: URL) throws {
+    let r = ImageRenderer(content: v.frame(width: 1024, height: 1024)); r.scale = px / 1024
+    try NSBitmapImageRep(cgImage: r.cgImage!).representation(using: .png, properties: [:])!.write(to: url)
 }
 
 @MainActor func render() throws {
@@ -65,26 +83,18 @@ struct AndroidForeground: View {
     try FileManager.default.createDirectory(at: set, withIntermediateDirectories: true)
     for size in [16, 32, 128, 256, 512] {
         for scale in [1, 2] {
-            let px = size * scale
-            let r = ImageRenderer(content: Icon())
-            r.scale = CGFloat(px) / 1024
-            let rep = NSBitmapImageRep(cgImage: r.cgImage!)
-            let name = scale == 1 ? "icon_\(size)x\(size).png" : "icon_\(size)x\(size)@2x.png"
-            try rep.representation(using: .png, properties: [:])!.write(to: set.appendingPathComponent(name))
+            try png(Icon(), CGFloat(size * scale), set.appendingPathComponent(scale == 1 ? "icon_\(size)x\(size).png" : "icon_\(size)x\(size)@2x.png"))
         }
     }
-    let r = ImageRenderer(content: Icon()); r.scale = 1
-    try NSBitmapImageRep(cgImage: r.cgImage!).representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent("AppIcon.png"))
+    try png(Icon(), 1024, out.appendingPathComponent("AppIcon.png"))
 
-    // Android: adaptive foreground (432 px = 108 dp at xxxhdpi) + legacy square icon
-    let res = URL(fileURLWithPath: "android/app/src/main/res")
-    let fg = ImageRenderer(content: AndroidForeground()); fg.scale = 432.0 / 1024
-    try FileManager.default.createDirectory(at: res.appendingPathComponent("mipmap-xxxhdpi"), withIntermediateDirectories: true)
-    try NSBitmapImageRep(cgImage: fg.cgImage!).representation(using: .png, properties: [:])!
-        .write(to: res.appendingPathComponent("mipmap-xxxhdpi/ic_launcher_foreground.png"))
-    let legacy = ImageRenderer(content: ZStack { Color.white; Mark().scaleEffect(1.15) }.frame(width: 1024, height: 1024)); legacy.scale = 192.0 / 1024
-    try NSBitmapImageRep(cgImage: legacy.cgImage!).representation(using: .png, properties: [:])!
-        .write(to: res.appendingPathComponent("mipmap-xxxhdpi/ic_launcher.png"))
+    // Android adaptive icon (432 px = 108 dp at xxxhdpi): full-bleed sunburst foreground with the mark in the 66% safe zone,
+    // a plain silhouette for themed (monochrome) icons, and a legacy square.
+    let res = URL(fileURLWithPath: "android/app/src/main/res/mipmap-xxxhdpi")
+    try FileManager.default.createDirectory(at: res, withIntermediateDirectories: true)
+    try png(ZStack { Burst(); Mark().scaleEffect(1.05) }, 432, res.appendingPathComponent("ic_launcher_foreground.png"))
+    try png(Mark(plain: true).scaleEffect(1.05), 432, res.appendingPathComponent("ic_launcher_monochrome.png"))
+    try png(ZStack { Burst(); Mark().scaleEffect(1.25) }, 192, res.appendingPathComponent("ic_launcher.png"))
 }
 
 MainActor.assumeIsolated { try! render() }

@@ -49,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -95,14 +96,17 @@ fun SyncScreen() {
     LaunchedEffect(Unit) { if (!granted) ask.launch(Manifest.permission.CAMERA) }
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        ScreenTitle("Sync from Mac", null) { app.syncing = false }
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp, top = 12.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconBlock(Icons.AutoMirrored.Filled.ArrowBack, "Back") { app.syncing = false }
+            Spacer(Modifier.width(14.dp))
+            OutlinedDisplay("SYNC FROM MAC", 30.sp, Comic.yellow)
+        }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 40.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
             when (stage) {
                 "scan" -> {
-                    Text("On your Mac, open Tessera and click Sync to phone. Point the camera at the code until every part is collected.",
-                        fontSize = 14.sp, color = LocalContentColor().copy(alpha = 0.7f), textAlign = TextAlign.Center)
-                    Box(Modifier.size(300.dp).clip(RoundedCornerShape(28.dp)).background(Color.Black).border(2.dp, Route.Codes.tint.copy(alpha = 0.7f), RoundedCornerShape(28.dp)),
+                    Bubble("On your Mac, open Tessera and click SYNC. Point the camera at the code until every part is collected.")
+                    Box(Modifier.padding(end = 5.dp).size(300.dp).comic(Comic.ink, 5.dp),
                         contentAlignment = Alignment.Center) {
                         if (granted) QrCamera { text ->
                             if (assembler.add(text)) {
@@ -118,17 +122,16 @@ fun SyncScreen() {
                     Progress(received, total)
                 }
                 "code" -> {
-                    Icon(Icons.Filled.Lock, null, tint = Route.Codes.tint, modifier = Modifier.size(40.dp))
-                    Text("All $total part${if (total == 1) "" else "s"} received", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = LocalContentColor())
-                    Text("Type the 8-character code shown on your Mac.", fontSize = 14.sp, color = LocalContentColor().copy(alpha = 0.7f))
+                    OutlinedDisplay("ALL $total PART${if (total == 1) "" else "S"} IN!", 34.sp, Comic.teal)
+                    Bubble("Now type the 8-character code shown on your Mac.")
                     TextInput(code, { code = Sync.normalize(it).take(8); error = null }, singleLine = true,
                         textStyle = TextStyle(fontSize = 32.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, letterSpacing = 6.sp,
-                            color = LocalContentColor(), textAlign = TextAlign.Center),
+                            color = Comic.ink, textAlign = TextAlign.Center),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
                         cursorBrush = SolidColor(Route.Codes.tint),
-                        modifier = Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), LocalDark.current, Route.Codes.tint.copy(alpha = 0.3f), strong = true).padding(vertical = 18.dp))
-                    error?.let { Text(it, color = hex(0xFF453A), fontSize = 13.sp) }
-                    if (app.store.vault.count > 0) Callout("This replaces the ${app.store.vault.count} items on this phone with what's on your Mac.")
+                        modifier = Modifier.fillMaxWidth().comic(Comic.yellow).padding(vertical = 18.dp))
+                    error?.let { Bubble(it, fill = Comic.pink) }
+                    if (app.store.vault.count > 0) Bubble(fill = Comic.yellow, text = "Heads up: this replaces the ${app.store.vault.count} items on this phone with what's on your Mac.")
                     Box(Modifier.fillMaxWidth().background(if (code.length == 8) Route.Codes.tint else Route.Codes.tint.copy(alpha = 0.35f), RoundedCornerShape(50))
                         .clickable(enabled = code.length == 8) {
                             stage = "working"
@@ -143,17 +146,16 @@ fun SyncScreen() {
                 }
                 "working" -> {
                     Spacer(Modifier.height(60.dp))
-                    CircularProgressIndicator(color = Route.Codes.tint)
-                    Text("Decrypting…", fontSize = 15.sp, color = LocalContentColor())
+                    CircularProgressIndicator(color = Comic.pink, strokeWidth = 6.dp)
+                    OutlinedDisplay("DECRYPTING…", 30.sp, Comic.yellow)
                 }
                 else -> {
                     val v = incoming ?: Vault()
                     Spacer(Modifier.height(30.dp))
-                    Icon(Icons.Filled.CheckCircle, null, tint = hex(0x34C759), modifier = Modifier.size(64.dp))
-                    Text("Synced", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = LocalContentColor())
+                    OutlinedDisplay("SYNCED!", 64.sp, Comic.yellow)
                     Text("${v.notes.size} notes · ${v.cards.size} cards · ${v.logins.size} passwords · ${v.otps.size} codes",
                         fontSize = 14.sp, color = LocalContentColor().copy(alpha = 0.7f), textAlign = TextAlign.Center)
-                    GlassButton("Done", tint = Route.Codes.tint) { app.syncing = false; app.go(Route.Home) }
+                    ComicButton("Done!", Comic.teal, Modifier.fillMaxWidth()) { app.syncing = false; app.go(Route.Home) }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -167,18 +169,7 @@ fun SyncScreen() {
 
 @Composable
 private fun Progress(received: Int, total: Int) {
-    val tint = Route.Codes.tint
-    val track = LocalContentColor().copy(alpha = 0.12f)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(44.dp)) {
-                drawCircle(track, style = Stroke(5.dp.toPx()))
-                if (total > 0) drawArc(tint, -90f, 360f * received / total, false, style = Stroke(5.dp.toPx(), cap = StrokeCap.Round))
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Text(if (total == 0) "Looking for the code…" else "$received of $total parts", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = LocalContentColor())
-    }
+    PowerBar(if (total == 0) "Looking for the code…" else "$received of $total parts", if (total == 0) 0f else received.toFloat() / total, Comic.teal, LocalContentColor())
 }
 
 /** CameraX preview with a ZXing QR reader on every frame (decoding happens on-device). */

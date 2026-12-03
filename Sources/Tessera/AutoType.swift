@@ -155,72 +155,63 @@ final class PickerPanel: NSPanel {
     override func resignKey() { super.resignKey(); onResign?() }
 }
 
-/// Spotlight-style glass picker: search, ↑↓ to choose, Return fills, ⌘Return fills and signs in.
+/// Comic picker: search, ↑↓ to choose, Return fills, ⌘Return fills and signs in.
 struct PickerView: View {
     @EnvironmentObject private var auto: AutoType
     @FocusState private var focused: Bool
 
     var body: some View {
         let results = auto.results
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
+            Tag(text: "Fill a login", color: Ink.teal)
             HStack(spacing: 12) {
-                Image(systemName: "key.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(Route.passwords.tint)
-                TextField("Fill a login…", text: $auto.query)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 22, weight: .medium))
-                    .focused($focused)
+                Image(systemName: "key.fill").font(.system(size: 18, weight: .bold))
+                TextField("", text: $auto.query, prompt: Text("Type a site…"))
+                    .textFieldStyle(.plain).font(.display(26)).focused($focused)
                     .onChange(of: auto.query) { auto.index = 0 }
             }
-            .padding(.horizontal, 22).frame(height: 64)
-
-            Divider().opacity(0.5)
+            .padding(.horizontal, 20).frame(height: 58)
+            Rectangle().fill(Ink.ink).frame(height: Ink.line)
 
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(spacing: 4) {
+                    VStack(spacing: 8) {
                         ForEach(Array(results.enumerated()), id: \.element.id) { i, l in
-                            let sel = i == auto.index
-                            HStack(spacing: 12) {
-                                Monogram(name: l.site, size: 32)
+                            RowBox(selected: i == auto.index) {
+                                IconSquare(letter: l.site.isEmpty ? "?" : l.site, fill: Ink.teal, size: 30)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(l.site).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                                    Text(l.username.isEmpty ? "No username" : l.username)
-                                        .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                                    Text(l.site).font(.system(size: 14, weight: .bold)).lineLimit(1)
+                                    Text(l.username.isEmpty ? "No username" : l.username).font(.system(size: 12)).opacity(0.65).lineLimit(1)
                                 }
                                 Spacer()
-                                if sel {
-                                    Text("⏎ fill").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                                }
+                                if i == auto.index { Text("⏎ FILL").font(.display(13)) }
                             }
-                            .padding(.horizontal, 12).padding(.vertical, 9)
-                            .background(sel ? Route.passwords.tint.opacity(0.22) : .clear, in: .rect(cornerRadius: 14))
-                            .contentShape(.rect)
                             .onTapGesture { auto.fill(l, submit: false) }
                             .id(i)
                         }
                     }
-                    .padding(10)
+                    .padding(14)
                 }
                 .onChange(of: auto.index) { withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(auto.index) } }
                 .overlay {
-                    if results.isEmpty {
-                        Text(auto.query.isEmpty ? "No logins saved yet" : "No matches").foregroundStyle(.secondary)
-                    }
+                    if results.isEmpty { Text(auto.query.isEmpty ? "NO LOGINS SAVED YET" : "NO MATCHES").font(.display(18)).opacity(0.6) }
                 }
             }
 
+            Rectangle().fill(Ink.ink).frame(height: Ink.line)
             HStack(spacing: 16) {
-                Label("Types username ⇥ password — nothing is copied", systemImage: "lock.fill")
+                Text("Types username ⇥ password — nothing is copied")
                 Spacer()
                 Text("⌘⏎ fill & sign in")
                 Text("esc")
             }
-            .font(.system(size: 11)).foregroundStyle(.secondary)
+            .font(.system(size: 11, weight: .medium)).opacity(0.7)
             .padding(.horizontal, 18).frame(height: 34)
         }
-        .frame(width: 560, height: 420)
-        .glassEffect(.regular, in: .rect(cornerRadius: 26))
-        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 1))
+        .foregroundStyle(Ink.text)
+        .frame(width: 548, height: 408)
+        .comicBox(Ink.paper)
+        .padding(.trailing, 6).padding(.bottom, 6)   // room for the hard shadow inside the borderless window
         .scrollIndicators(.never)
         .onAppear { focused = true }
     }

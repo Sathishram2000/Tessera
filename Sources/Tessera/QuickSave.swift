@@ -38,7 +38,7 @@ final class QuickSave: ObservableObject {
         login = Login(site: target.site, username: target.username)
         generated = ""
 
-        let p = PickerPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 400),
+        let p = PickerPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 450),
                             styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
         p.isMovableByWindowBackground = true
         p.level = .floating
@@ -158,54 +158,51 @@ final class QuickSave: ObservableObject {
     }
 }
 
-/// Glass panel matching the auto-type picker: site, username, password, Return saves.
+/// Comic panel matching the auto-type picker: site, username, password, Return saves.
 struct QuickSaveView: View {
     @EnvironmentObject private var qs: QuickSave
     @State private var show = false
     @FocusState private var focus: Int?
-    private let tint = Route.passwords.tint
+    private let tint = Ink.teal
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                Monogram(name: qs.login.site.isEmpty ? "?" : qs.login.site, size: 38)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(qs.existing == nil ? "Save login" : "Update login").font(.system(size: 18, weight: .semibold))
+        VStack(alignment: .leading, spacing: 0) {
+            Tag(text: qs.existing == nil ? "Save login" : "Update login", color: tint)
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    IconSquare(letter: qs.login.site.isEmpty ? "?" : qs.login.site, fill: tint, size: 38)
                     Text(qs.existing == nil ? "Read from the page you were on" : "You already have this one — saving replaces its password")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        .font(.system(size: 13, weight: .medium)).opacity(0.75)
+                }
+                ComicField(label: "Website or app", text: $qs.login.site, prompt: "example.com", tint: tint)
+                    .focused($focus, equals: 0)
+                ComicField(label: "Username or email", text: $qs.login.username, prompt: "you@example.com", tint: tint)
+                    .focused($focus, equals: 1)
+                ComicField(label: "Password", text: $qs.login.password, prompt: "Type it once", mono: show, secure: !show, tint: tint) {
+                    Button { show.toggle() } label: { Image(systemName: show ? "eye.slash" : "eye") }.buttonStyle(.plain)
+                }
+                .focused($focus, equals: 2)
+                HStack {
+                    StrengthBoxes(score: Strength.score(qs.login.password)).opacity(qs.login.password.isEmpty ? 0 : 1)
+                    Spacer()
+                    Button("Generate") { qs.generate(); show = true }.buttonStyle(.comic(Ink.yellow, size: 14, height: 30))
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 14) {
+                    Text(qs.willType ? "Also types it into the page's password field" : "Saved only in this Mac's vault")
+                        .font(.system(size: 11, weight: .medium)).opacity(0.7)
+                    Spacer()
+                    Text("esc").font(.system(size: 11)).opacity(0.7)
+                    Button(qs.willType ? "Save & fill!" : "Save!") { qs.save() }
+                        .buttonStyle(.comic(tint)).disabled(!qs.canSave).opacity(qs.canSave ? 1 : 0.5)
                 }
             }
-
-            GlassField(label: "Website or app", text: $qs.login.site, prompt: "example.com", tint: tint)
-                .focused($focus, equals: 0)
-            GlassField(label: "Username or email", text: $qs.login.username, prompt: "you@example.com", tint: tint)
-                .focused($focus, equals: 1)
-            GlassField(label: "Password", text: $qs.login.password, prompt: "Type it once", mono: show, secure: !show, tint: tint) {
-                Button { show.toggle() } label: { Image(systemName: show ? "eye.slash" : "eye") }.buttonStyle(.borderless)
-            }
-            .focused($focus, equals: 2)
-
-            HStack {
-                StrengthBar(score: Strength.score(qs.login.password)).opacity(qs.login.password.isEmpty ? 0 : 1)
-                Spacer()
-                Button("Generate", systemImage: "wand.and.stars") { qs.generate(); show = true }.buttonStyle(.glass)
-            }
-
-            Spacer(minLength: 0)
-            HStack(spacing: 14) {
-                Label(qs.willType ? "Also types it into the page's password field" : "Saved only in this Mac's vault",
-                      systemImage: "lock.fill")
-                Spacer()
-                Text("esc")
-                Button(qs.willType ? "Save & Fill" : "Save") { qs.save() }
-                    .buttonStyle(.glassProminent).tint(tint).disabled(!qs.canSave)
-            }
-            .font(.system(size: 11)).foregroundStyle(.secondary)
+            .padding(20)
         }
-        .padding(22)
-        .frame(width: 480, height: 400)
-        .glassEffect(.regular, in: .rect(cornerRadius: 26))
-        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 1))
+        .foregroundStyle(Ink.text)
+        .frame(width: 474, height: 444)
+        .comicBox(Ink.paper)
+        .padding(.trailing, 6).padding(.bottom, 6)   // room for the hard shadow inside the borderless window
         .onAppear {
             // Jump to the first thing still missing.
             focus = qs.login.site.isEmpty ? 0 : qs.login.username.isEmpty && !qs.target.passwordField ? 1 : 2

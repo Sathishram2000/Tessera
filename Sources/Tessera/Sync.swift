@@ -117,82 +117,74 @@ struct SyncSheet: View {
     @State private var failed = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            // QR loop
-            VStack(spacing: 14) {
-                TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
-                    let i = images.isEmpty ? 0 : Int(ctx.date.timeIntervalSinceReferenceDate * 4) % images.count
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.white)
-                        if let img = images.indices.contains(i) ? images[i] : nil {
-                            Image(nsImage: img).interpolation(.none).resizable().scaledToFit().padding(22)
-                        } else if failed {
-                            Label("Couldn't prepare the codes", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                        } else {
-                            ProgressView()
-                        }
-                    }
-                    .frame(width: 360, height: 360)
-                    .shadow(color: .black.opacity(0.25), radius: 24, y: 12)
-                    .overlay(alignment: .bottom) {
-                        if images.count > 1 {
-                            HStack(spacing: 4) {
-                                ForEach(images.indices, id: \.self) { k in
-                                    Capsule().fill(k == i ? Route.codes.tint : Color.black.opacity(0.15))
-                                        .frame(width: k == i ? 14 : 5, height: 5)
+        HStack(alignment: .top, spacing: 26) {
+            Panel(tag: "1 · Scan this", pad: 18) {
+                VStack(spacing: 12) {
+                    TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
+                        let i = images.isEmpty ? 0 : Int(ctx.date.timeIntervalSinceReferenceDate * 4) % images.count
+                        VStack(spacing: 10) {
+                            ZStack {
+                                Rectangle().fill(.white)
+                                if let img = images.indices.contains(i) ? images[i] : nil {
+                                    Image(nsImage: img).interpolation(.none).resizable().scaledToFit().padding(16)
+                                } else if failed {
+                                    Text("Couldn't prepare the codes").font(.display(18)).foregroundStyle(Ink.pink)
+                                } else {
+                                    ProgressView()
                                 }
                             }
-                            .padding(.bottom, 8)
+                            .frame(width: 330, height: 330)
+                            .overlay(Rectangle().strokeBorder(Ink.ink, lineWidth: Ink.line))
+                            if images.count > 1 {
+                                HStack(spacing: 4) {
+                                    ForEach(images.indices, id: \.self) { k in
+                                        Rectangle().fill(k == i ? Ink.yellow : Ink.paper).frame(width: k == i ? 16 : 8, height: 8)
+                                            .overlay(Rectangle().strokeBorder(Ink.ink, lineWidth: 1.5))
+                                    }
+                                }
+                            }
                         }
                     }
+                    Text(images.count > 1 ? "\(images.count) codes on a loop — keep the phone pointed until it finishes"
+                                          : "Point your phone's camera here")
+                        .font(.system(size: 12, weight: .medium)).opacity(0.7)
                 }
-                Text(images.count > 1 ? "\(images.count) codes on a loop — keep the phone pointed until it finishes"
-                                      : "Point your phone's camera here")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
             }
-            .frame(width: 420)
-            .frame(maxHeight: .infinity)
+            .frame(width: 380)
 
-            VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Sync to phone").font(.system(size: 26, weight: .bold))
+            Panel(tag: "2 · Then type this code", pad: 22) {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("SYNC TO PHONE").font(.display(40))
                     Text("Copies all \(store.count(.home)) items to Tessera on Android. Nothing goes over a network.")
-                        .font(.system(size: 13)).foregroundStyle(.secondary)
+                        .font(.system(size: 13)).opacity(0.75).fixedSize(horizontal: false, vertical: true)
+                    step(1, "On your phone, open Tessera › Sync › Scan.")
+                    step(2, "Point it at the code until every part is collected.")
+                    step(3, "Type this one-time code on the phone:")
+                    Text(code.prefix(4) + " " + code.suffix(4))
+                        .font(.system(size: 38, weight: .bold, design: .monospaced)).tracking(4).foregroundStyle(Ink.yellow)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 20).padding(.vertical, 10)
+                        .background(Ink.ink)
+                    Bubble(text: "The QR alone can't be read without this code. A new code is made every time you open this.")
+                    Spacer(minLength: 0)
+                    HStack(spacing: 14) {
+                        Button("New code") { prepare(fresh: true) }.buttonStyle(.comic(Ink.paper, text: Ink.text))
+                        Spacer()
+                        Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.comic(Ink.yellow))
+                    }
                 }
-                step(1, "On your phone, open Tessera › Sync › Scan.")
-                step(2, "Point it at the code until every part is collected.")
-                step(3, "Type this one-time code on the phone:")
-                Text(code.prefix(4) + " " + code.suffix(4))
-                    .font(.system(size: 40, weight: .bold, design: .monospaced)).tracking(4)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 22).padding(.vertical, 12)
-                    .glassEffect(.regular.tint(Route.codes.tint.opacity(0.2)), in: .rect(cornerRadius: 18))
-                Label("The QR alone can't be read without this code. A new code is made every time you open this.",
-                      systemImage: "lock.shield.fill")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                HStack {
-                    Button("New code", systemImage: "arrow.clockwise") { prepare(fresh: true) }.buttonStyle(.glass)
-                    Spacer()
-                    Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.glassProminent)
-                }
-                .controlSize(.large)
             }
-            .padding(28)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .glassEffect(.regular, in: .rect(cornerRadius: 26))
-            .padding(14)
         }
-        .frame(width: 860, height: 500)
-        .background(LivingBackground(route: .home))
+        .padding(26)
+        .frame(width: 900, height: 540)
+        .background(Halftone())
         .onAppear { prepare(fresh: false) }
     }
 
     private func step(_ n: Int, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("\(n)").font(.system(size: 12, weight: .bold)).frame(width: 22, height: 22)
-                .background(Route.codes.tint.opacity(0.3), in: .circle)
-            Text(text).font(.system(size: 14))
+        HStack(alignment: .center, spacing: 10) {
+            IconSquare(letter: "\(n)", fill: Ink.violet, size: 24)
+            Text(text).font(.system(size: 14, weight: .medium))
         }
     }
 
