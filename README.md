@@ -6,12 +6,14 @@
 
 <p align="center">
   <b>Your notes, cards, passwords and 2FA codes — locked on your own devices, never online.</b><br>
-  A Mac app and an Android app with the same bold comic-book look.
+  Apps for Mac, Windows and Android, all with the same bold comic-book look.
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><b>⬇ Download for Mac (.dmg)</b></a> &nbsp;·&nbsp;
-  <a href="../../releases/latest"><b>⬇ Download for Android (.apk)</b></a>
+  <a href="../../releases/latest"><b>⬇ Mac (.dmg)</b></a> &nbsp;·&nbsp;
+  <a href="../../releases/latest"><b>⬇ Windows (.msi)</b></a> &nbsp;·&nbsp;
+  <a href="../../releases/latest"><b>⬇ Android (.apk)</b></a> &nbsp;·&nbsp;
+  iPhone — coming later
 </p>
 
 ---
@@ -19,9 +21,9 @@
 ## Why Tessera?
 
 - **No internet, ever.** The Android app doesn't even have permission to use the network. Nothing is uploaded, no account, no cloud.
-- **Locked with your fingerprint.** Touch ID on the Mac, fingerprint on Android — with your password / PIN as the fallback.
-- **Encrypted on disk.** AES-256-GCM. The key lives in the Mac Keychain / Android Keystore, never in a file.
-- **Mac → phone sync with QR codes only.** No Wi-Fi, no Bluetooth, no cable.
+- **Locked with your fingerprint.** Touch ID on the Mac, Windows Hello on Windows, fingerprint on Android — with your password / PIN as the fallback.
+- **Encrypted on disk.** AES-256-GCM. The key is protected by the Mac Keychain, Windows (DPAPI) or the Android Keystore.
+- **Computer → phone sync with QR codes only.** No Wi-Fi, no Bluetooth, no cable.
 
 ## What's inside
 
@@ -33,10 +35,14 @@
 | 🔢 **Codes** | Two-factor (TOTP) codes as ticket stubs with a live countdown. Add them from an `otpauth://` setup link or a setup key. |
 | 🏠 **Home** | One page with everything at a glance: live codes, what needs fixing, your latest note, vault health — plus search across everything. |
 
+### On a computer (Mac and Windows)
+- One page Home, and every section as a list on the left with the open item on the right.
+- **Ctrl/⌘ 1–5** switch sections, **Ctrl/⌘ N** adds.
+
 ### Mac extras
 - **⌥⌘\ — fill a login anywhere.** Click a site's email field, press ⌥⌘\, pick the login: Tessera types the username and password for you. Nothing touches the clipboard.
 - **⌥⌘S — save a login from the page.** On a login or sign-up page, press ⌥⌘S: Tessera reads the site and email, you type the password once (or let it generate a strong one and type it into the page).
-- **⌘1–⌘5** switch sections, **⌘N** adds, **⌘F** searches.
+- **⌘F** searches.
 
 ---
 
@@ -54,6 +60,13 @@
 4. Unlock with **Touch ID** (or your Mac password). If macOS asks Tessera to use the Keychain, choose **Always Allow**.
 5. For ⌥⌘\ and ⌥⌘S: allow Tessera in **System Settings → Privacy & Security → Accessibility** when asked.
 
+### 🪟 Windows (Windows 10 or 11)
+
+1. Download **`Tessera-1.0-windows.msi`** from the [latest release](../../releases/latest) and open it.
+2. If Windows shows **"Windows protected your PC"**, click **More info → Run anyway** (the installer isn't code-signed yet).
+3. Follow the installer; Tessera appears in the Start menu.
+4. Unlock with **Windows Hello** — fingerprint, face or your Hello PIN. If Windows Hello isn't set up, Tessera asks for your **Windows password** instead.
+
 ### 🤖 Android (Android 8 or newer)
 
 1. On your phone, download **`Tessera-1.0-android.apk`** from the [latest release](../../releases/latest).
@@ -64,9 +77,9 @@
 
 ---
 
-## Move your vault from Mac to phone
+## Move your vault from computer to phone
 
-1. **Mac:** click **SYNC** in the top bar. A QR code starts looping, and an 8-character code is shown.
+1. **Mac or Windows:** click **SYNC** in the top bar. A QR code starts looping, and an 8-character code is shown.
 2. **Phone:** tap the **QR** button on Home (or *Sync from Mac*) and point the camera at the Mac screen until every part is collected.
 3. **Phone:** type the 8-character code. Done — the phone now has the same notes, cards, keys and codes.
 
@@ -78,13 +91,14 @@ Syncing **replaces** what's on the phone with what's on the Mac.
 
 ## Privacy & security, in plain words
 
-| | Mac | Android |
-|---|---|---|
-| Where data lives | `~/Library/Application Support/Tessera/vault.bin` (encrypted) | App's private storage (encrypted), excluded from backups |
-| Encryption key | Login Keychain | Android Keystore |
-| App lock | Touch ID → Mac password; relocks after 1 min away or when the screen sleeps | Fingerprint → PIN / pattern / password; relocks after 1 min away |
-| Network access | none | no `INTERNET` permission |
-| Clipboard | copied passwords and codes are cleared after 30 seconds | same, and marked sensitive so they don't show in clipboard previews |
+| | Mac | Windows | Android |
+|---|---|---|---|
+| Where data lives | `~/Library/Application Support/Tessera/` | `%APPDATA%\Tessera\` | App's private storage, excluded from backups |
+| Encryption key | Login Keychain | Wrapped with Windows DPAPI (only your Windows account can unwrap it) | Android Keystore |
+| App lock | Touch ID → Mac password | Windows Hello → Windows password | Fingerprint → PIN / pattern / password |
+| Relocks | after 1 min away, or when the screen sleeps | after 1 min away | after 1 min away |
+| Network access | none | none | no `INTERNET` permission |
+| Clipboard | secrets cleared after 30 s | secrets cleared after 30 s | cleared after 30 s, hidden from clipboard previews |
 
 ---
 
@@ -106,6 +120,14 @@ cd android
 ./gradlew testDebugUnitTest          # includes decoding a QR the Mac app produced
 ```
 
+**Windows** — needs JDK 17; the installer must be built on Windows (GitHub Actions does it: *Actions → Windows installer*):
+
+```bash
+cd windows
+./gradlew run                        # try the app (on a Mac/Linux too, without Windows Hello)
+./gradlew packageMsi                 # on Windows → build/compose/binaries/main/msi/
+```
+
 **Icons** are drawn in code:
 
 ```bash
@@ -123,6 +145,11 @@ Sources/Tessera/     Mac app (SwiftUI)
   AutoType.swift       ⌥⌘\ fill      QuickSave.swift  ⌥⌘S save
   Calc.swift           notes calculator
 android/app/src/     Android app (Jetpack Compose)
-  Theme.kt Screens.kt Rows.kt Forms.kt SyncScreen.kt CardReader.kt Vault.kt Calc.kt
+  Screens.kt Forms.kt SyncScreen.kt CardReader.kt Vault.kt MainActivity.kt
+windows/src/         Windows app (Compose Desktop)
+  Main.kt (UI)  Store.kt (DPAPI)  Hello.kt (Windows Hello)
+shared/              Kotlin shared by Android and Windows
+  core/  models, TOTP, password strength, QR sync, calculator
+  ui/    comic components: panels, buttons, note slips, wallet, key tags, code tickets
 Scripts/             icon renderer, signing setup
 ```
