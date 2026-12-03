@@ -46,8 +46,11 @@
 
 1. Download **`Tessera-1.0-mac.dmg`** from the [latest release](../../releases/latest) and open it.
 2. Drag **Tessera** onto **Applications**.
-3. The first time only: Tessera isn't from the App Store, so macOS will say it "can't be opened".
-   **Right-click Tessera → Open → Open.** (Or: System Settings → Privacy & Security → *Open Anyway*.)
+3. The first time only: Tessera isn't notarised by Apple yet, so macOS shows **"Tessera" Not Opened**. Click **Done** (not *Move to Trash*), then:
+   - open **System Settings → Privacy & Security**, scroll down to *"Tessera" was blocked…* and click **Open Anyway**, then enter your Mac password;
+   - or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Tessera.app`
+
+   After that it opens normally.
 4. Unlock with **Touch ID** (or your Mac password). If macOS asks Tessera to use the Keychain, choose **Always Allow**.
 5. For ⌥⌘\ and ⌥⌘S: allow Tessera in **System Settings → Privacy & Security → Accessibility** when asked.
 
