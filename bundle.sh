@@ -22,5 +22,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST
-codesign --force -s - "$APP"
+# A stable identity keeps the Keychain from asking again after every rebuild (see Scripts/make-signing-identity.sh).
+if security find-certificate -c "Tessera Local Signing" >/dev/null 2>&1; then
+  codesign --force -s "Tessera Local Signing" "$APP"
+else
+  codesign --force -s - "$APP"
+fi
 echo "Built $APP"

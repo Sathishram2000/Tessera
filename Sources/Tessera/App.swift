@@ -102,7 +102,7 @@ struct RootView: View {
         .scrollIndicators(.never)
         .onChange(of: ui.route) { old, _ in ui.query = ""; if old == .notes { dropIfBlank(ui.note) } }
         .onChange(of: ui.note) { old, _ in dropIfBlank(old) }
-        .onAppear { AutoType.shared.start(store) }
+        .onAppear { store.load(); AutoType.shared.start(store) }
         .sheet(item: $ui.sheet) { s in
             switch s {
             case .card(let c): CardForm(card: c) { store.upsert($0, in: \.cards); ui.card = $0.id }

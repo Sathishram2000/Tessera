@@ -123,12 +123,16 @@ final class Store: ObservableObject {
             .appendingPathComponent("Tessera", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         url = dir.appendingPathComponent("vault.bin")
-        load()
     }
 
+    private var started = false
+
+    /// Called once Touch ID / the password has let you in, so the Keychain is never touched before that.
     /// Unlocking can wait on a Keychain permission prompt, so it runs off the main thread;
     /// the window shows an "Unlocking" screen until `unlocked` flips.
-    private func load() {
+    func load() {
+        guard !started else { return }
+        started = true
         guard FileManager.default.fileExists(atPath: url.path) else { loaded = true; unlocked = true; return }
         let url = url
         DispatchQueue.global(qos: .userInitiated).async {
