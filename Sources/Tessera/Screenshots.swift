@@ -41,26 +41,35 @@ enum Screenshots {
     static let demoVault: Vault = {
         var v = Vault()
         let now = Date()
+        let day = 86_400.0
         v.notes = [
-            Note(title: "Trip budget", body: "Flights 2*240=480\nHotel 3*95=285\nFood 6*30=180\n\nTotal 480+285+180=945", updated: now),
-            Note(title: "Wi-Fi at the cabin", body: "Network: PineLodge\nRouter is behind the bookshelf.", updated: now.addingTimeInterval(-86_400)),
-            Note(title: "Gift ideas", body: "Mum — pottery class\nSam — climbing shoes", updated: now.addingTimeInterval(-3 * 86_400)),
+            Note(title: "Lisbon trip budget", body: "Flights 2*289=578\nHotel 4*112=448\nTram pass 2*27=54\nFood 5*45=225\n\nTotal 578+448+54+225=1305\nPer person 1305/2=652.5", updated: now),
+            Note(title: "Sourdough schedule", body: "Feed starter at 8am\nMix dough 1pm, fold every 30 min\nShape 5pm, fridge overnight\nBake 250°C, 20 min lid on + 25 off", updated: now.addingTimeInterval(-day)),
+            Note(title: "Router & Wi-Fi", body: "Network: Maple-House-5G\nAdmin page 192.168.1.1\nGuest network for visitors only", updated: now.addingTimeInterval(-2 * day)),
+            Note(title: "Gift ideas", body: "Mum: pottery class\nSam: climbing shoes (size 43)\nNina: noise-cancelling headphones", updated: now.addingTimeInterval(-5 * day)),
+            Note(title: "Book list", body: "Project Hail Mary\nThe Pragmatic Programmer\nTomorrow, and Tomorrow, and Tomorrow", updated: now.addingTimeInterval(-9 * day)),
         ]
         v.cards = [
-            Card(nickname: "Travel", holder: "ALEX MORGAN", number: "4242 4242 4242 4242", expiry: "12/29", cvv: "123", style: 0),
-            Card(nickname: "Groceries", holder: "ALEX MORGAN", number: "5555 5555 5555 4444", expiry: "08/28", cvv: "456", style: 1),
-            Card(nickname: "Backup", holder: "ALEX MORGAN", number: "3782 822463 10005", expiry: "03/27", cvv: "7890", style: 2),
+            Card(nickname: "Travel", holder: "MAYA CHEN", number: "4242 4242 4242 4242", expiry: "12/29", cvv: "123", style: 0),
+            Card(nickname: "Everyday", holder: "MAYA CHEN", number: "5555 5555 5555 4444", expiry: "08/28", cvv: "456", style: 1),
+            Card(nickname: "Business", holder: "MAYA CHEN", number: "3782 822463 10005", expiry: "03/27", cvv: "7890", style: 2),
+            Card(nickname: "Groceries", holder: "MAYA CHEN", number: "6011 1111 1111 1117", expiry: "05/30", cvv: "321", style: 3),
         ]
+        let shared = "Tide&Lantern!Fox92"   // one strong password on two sites, to show the REUSED stamp
         v.logins = [
-            Login(site: "github.com", username: "alex@example.com", password: "v7#Lq!m2Rz@p9Xw$Tk4e", updated: now),
-            Login(site: "mail.example.com", username: "alex@example.com", password: "summer2024", updated: now),
-            Login(site: "shop.example.com", username: "alex", password: "summer2024", updated: now),
-            Login(site: "bank.example.com", username: "alex.morgan", password: "Gr8&ocean#Lamp!river42", updated: now),
+            Login(site: "github.com", username: "maya.chen", password: "v7#Lq!m2Rz@p9Xw$Tk4e", updated: now),
+            Login(site: "google.com", username: "maya.chen@gmail.com", password: "Gr8&ocean#Lamp!river42", updated: now),
+            Login(site: "netflix.com", username: "maya.chen@gmail.com", password: shared, updated: now),
+            Login(site: "spotify.com", username: "maya.chen@gmail.com", password: shared, updated: now),
+            Login(site: "figma.com", username: "maya@studio.dev", password: "pX9!vQ2#wL7&mR4zK", updated: now),
+            Login(site: "dropbox.com", username: "maya@studio.dev", password: "summer2024", updated: now),
+            Login(site: "notion.so", username: "maya@studio.dev", password: "Quiet-Harbor-71-Plum!", updated: now),
         ]
         v.otps = [
-            OTPAccount(issuer: "GitHub", account: "alex@example.com", secret: "JBSWY3DPEHPK3PXP"),
-            OTPAccount(issuer: "Example Mail", account: "alex@example.com", secret: "KRSXG5CTMVRXEZLU"),
-            OTPAccount(issuer: "Cloud", account: "alex", secret: "GEZDGNBVGY3TQOJQ"),
+            OTPAccount(issuer: "GitHub", account: "maya.chen", secret: "JBSWY3DPEHPK3PXP"),
+            OTPAccount(issuer: "Google", account: "maya.chen@gmail.com", secret: "KRSXG5CTMVRXEZLU"),
+            OTPAccount(issuer: "AWS", account: "maya@studio.dev", secret: "GEZDGNBVGY3TQOJQ"),
+            OTPAccount(issuer: "Figma", account: "maya@studio.dev", secret: "MFRGGZDFMZTWQ2LK"),
         ]
         return v
     }()
