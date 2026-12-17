@@ -127,6 +127,13 @@ final class Store: ObservableObject {
 
     private var started = false
 
+    /// Shows a vault without touching the disk or Keychain: `loaded` stays false, so nothing is ever saved.
+    func showDemo(_ v: Vault) {
+        started = true
+        vault = v
+        unlocked = true
+    }
+
     /// Called once Touch ID / the password has let you in, so the Keychain is never touched before that.
     /// Unlocking can wait on a Keychain permission prompt, so it runs off the main thread;
     /// the window shows an "Unlocking" screen until `unlocked` flips.

@@ -16,6 +16,10 @@
   iPhone — coming later
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/home.png" width="900" alt="Tessera Home: live 2FA codes, passwords to fix, vault health, latest note and wallet on one page">
+</p>
+
 ---
 
 ## Why Tessera?
@@ -26,6 +30,27 @@
 - **Computer → phone sync with QR codes only.** No Wi-Fi, no Bluetooth, no cable.
 
 ## What's inside
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/notes.png" alt="Notes: typewriter paper with a built-in calculator"></td>
+    <td><img src="docs/screenshots/cards.png" alt="Wallet: cards stacked like a real wallet"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Notes</b> — sums answer themselves after <code>=</code></td>
+    <td align="center"><b>Wallet</b> — click a card to flip it</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/passwords.png" alt="Keys: passwords as luggage tags stamped SAFE or WEAK"></td>
+    <td><img src="docs/screenshots/codes.png" alt="Codes: 2FA codes as ticket stubs with a countdown"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Keys</b> — stamped SAFE, WEAK or REUSED</td>
+    <td align="center"><b>Codes</b> — live 2FA ticket stubs</td>
+  </tr>
+</table>
+
+<sub>Screenshots from the Mac app, with made-up sample data.</sub>
 
 | | |
 |---|---|
@@ -110,6 +135,7 @@ Syncing **replaces** what's on the phone with what's on the Mac.
 ./Scripts/make-signing-identity.sh   # optional, once: stable local signature so rebuilds don't re-ask the Keychain
 ./bundle.sh                          # → build/Tessera.app
 .build/release/Tessera --selftest    # crypto, TOTP, sync and calculator checks
+.build/release/Tessera --screenshots docs/screenshots   # README screenshots, from sample data (your vault is never read)
 ```
 
 **Android** — needs JDK 17 and the Android SDK 36:
@@ -144,6 +170,7 @@ Sources/Tessera/     Mac app (SwiftUI)
   AppLock.swift        Touch ID lock
   AutoType.swift       ⌥⌘\ fill      QuickSave.swift  ⌥⌘S save
   Calc.swift           notes calculator
+  Screenshots.swift    renders the README screenshots
 android/app/src/     Android app (Jetpack Compose)
   Screens.kt Forms.kt SyncScreen.kt CardReader.kt Vault.kt MainActivity.kt
 windows/src/         Windows app (Compose Desktop)

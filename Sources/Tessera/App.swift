@@ -8,6 +8,9 @@ enum Entry {
         if let i = CommandLine.arguments.firstIndex(of: "--sync-vector"), i + 1 < CommandLine.arguments.count {
             Sync.writeVector(to: CommandLine.arguments[i + 1]); return
         }
+        if let i = CommandLine.arguments.firstIndex(of: "--screenshots"), i + 1 < CommandLine.arguments.count {
+            Screenshots.run(to: CommandLine.arguments[i + 1]); return
+        }
         NSApplication.shared.setActivationPolicy(.regular)
         TesseraApp.main()
     }
