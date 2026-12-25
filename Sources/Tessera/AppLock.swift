@@ -30,7 +30,7 @@ final class AppLock: ObservableObject {
     private func cameBack() {
         if let t = awaySince, Date.now.timeIntervalSince(t) > Self.grace { open = false }
         awaySince = nil
-        if !open { unlock() }
+        if !open, AppDelegate.mainWindow != nil { unlock() }   // not when only Settings was opened
     }
 
     func unlock() {
@@ -42,7 +42,7 @@ final class AppLock: ObservableObject {
             open = true; return
         }
         asking = true
-        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "unlock your Tessera vault") { ok, error in
+        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "unlock your \(appName) vault") { ok, error in
             Task { @MainActor in
                 self.asking = false
                 withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { self.open = ok }
@@ -52,33 +52,48 @@ final class AppLock: ObservableObject {
     }
 }
 
-/// Comic lock screen shown until Touch ID / the password lets you in.
+/// Shown until Touch ID / the password lets you in. Always black, like the design's dark screen.
 struct LockView: View {
     @ObservedObject var lock: AppLock
 
     var body: some View {
-        ZStack {
-            Halftone()
-            VStack(spacing: 26) {
-                Logo()
-                ZStack {
-                    RoundedRectangle(cornerRadius: 22).fill(Ink.ink).offset(x: 6, y: 6)
-                    RoundedRectangle(cornerRadius: 22).fill(Ink.yellow)
-                    RoundedRectangle(cornerRadius: 22).strokeBorder(Ink.ink, lineWidth: 4)
-                    Image(systemName: "touchid").font(.system(size: 64, weight: .bold)).foregroundStyle(Ink.ink)
-                }
-                .frame(width: 130, height: 130)
-                .rotationEffect(.degrees(-4))
-                Text("VAULT LOCKED").font(.display(44)).foregroundStyle(Ink.text)
-                Bubble(text: lock.failed.map { "\($0) — try again. No Touch ID? Use your Mac password." }
-                       ?? "Touch the fingerprint sensor, or type your Mac password.")
-                    .frame(maxWidth: 380)
-                Button("Unlock") { lock.unlock() }
-                    .buttonStyle(.comic(Ink.pink, size: 22, height: 52)).frame(width: 220)
-                    .keyboardShortcut(.defaultAction)
+        VStack(spacing: 34) {
+            VStack(spacing: 0) {
+                Circle().fill(DS.blue).frame(width: 120, height: 120).overlay { Glyph("touchid", size: 64).foregroundStyle(.white) }
+                    .padding(4).background(DS.lime, in: Circle()).pop(0.25)
+                Text("Vault Locked").font(.ds(38, .bold)).padding(.top, 24)
+                Text(lock.failed.map { "\($0). Try again, or use your Mac password." }
+                     ?? "Touch the fingerprint sensor, or type your Mac password.")
+                    .font(.ds(16)).foregroundStyle(Color(white: 0.79)).multilineTextAlignment(.center).padding(.top, 8)
             }
+            .padding(.horizontal, 30).padding(.vertical, 42).frame(width: 460)
+            .background(Silk(base: Color(white: 0.14)))
+            .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
+            .overlay(alignment: .topTrailing) { Star(size: 30).padding(30) }
+            .enter(0.1, 0.7, y: 20, scale: 0.94)
+            Button { lock.unlock() } label: { UnlockBar() }
+                .buttonStyle(PressStyle(lift: 1.01))
+                .keyboardShortcut(.defaultAction)
+                .enter(0.3)
         }
+        .foregroundStyle(DS.text)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(DS.background)
         .ignoresSafeArea()
-        .onAppear { lock.unlock() }
+        .environment(\.colorScheme, .dark)
+        .respectReduceMotion()
+        // Opened by macOS at login: wait until someone actually looks at the window before asking.
+        .onAppear { DispatchQueue.main.async { if NSApp.isActive { lock.unlock() } } }
+    }
+}
+
+private struct UnlockBar: View {
+    var body: some View {
+        Text("Unlock").font(.ds(17, .semibold)).foregroundStyle(.white)
+            .frame(width: 460, height: 78)
+            .overlay(alignment: .trailing) {
+                NudgeGlyph(name: "chevron.right", size: 26).frame(width: 66, height: 66).background(DS.lime, in: Circle()).pulse().padding(.trailing, 6)
+            }
+            .background(DS.control, in: Capsule(style: .circular)).clipShape(Capsule(style: .circular))
     }
 }

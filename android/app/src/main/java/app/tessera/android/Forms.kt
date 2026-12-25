@@ -1,105 +1,138 @@
 package app.tessera.android
 
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.alpha
-
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Nfc
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
-/** Comic modal that slides up from the bottom: caption tag, fields, CANCEL / SAVE!. */
+/** Bill Lense's bottom sheet: grip, title, close; drag its top down to dismiss. */
 @Composable
-fun FormPanel(title: String, tint: Color, canSave: Boolean, saveLabel: String = "Save!", onSave: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun SheetFrame(title: String, content: @Composable ColumnScope.() -> Unit) {
     val app = LocalApp.current
-    val dark = LocalDark.current
+    val scope = rememberCoroutineScope()
+    val drag = remember { Animatable(0f) }
     Column(
-        Modifier.fillMaxWidth().imePadding().background(Comic.bg(dark))
-            .drawBehind { drawRect(Comic.ink, size = androidx.compose.ui.geometry.Size(size.width, 3.dp.toPx())) }
-            .navigationBarsPadding().verticalScroll(rememberScrollState()),
+        Modifier.statusBarsPadding().padding(top = 24.dp).graphicsLayer { translationY = drag.value }.fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)).background(DS.sheet).imePadding().navigationBarsPadding().padding(horizontal = 20.dp),
     ) {
-        Tag(title, tint, Modifier.padding(top = 3.dp))
-        Column(Modifier.padding(start = 18.dp, end = 22.dp, top = 14.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            content()
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ComicButton("Cancel", Comic.paper(dark), Modifier.weight(1f)) { app.sheet = null }
-                ComicButton(saveLabel, tint, Modifier.weight(1f).alpha(if (canSave) 1f else 0.45f), enabled = canSave) { onSave(); app.sheet = null }
+        Column(Modifier.pointerInput(Unit) {
+            detectVerticalDragGestures(onDragEnd = { if (drag.value > 80.dp.toPx()) app.sheet = null else scope.launch { drag.animateTo(0f, springy(380f, 28f)) } }) { _, dy ->
+                scope.launch { drag.snapTo((drag.value + dy * 0.7f).coerceAtLeast(0f)) }
             }
+        }) {
+            Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp, bottom = 12.dp).size(44.dp, 5.dp).background(DS.muted.copy(alpha = 0.45f), CircleShape))
+            Row(Modifier.padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                T(title, 22, 700, Modifier.weight(1f).padding(start = 4.dp).semantics { heading() })
+                CircleIcon(Ico.x, DS.muted.copy(alpha = 0.18f), DS.text, 44.dp, 18.dp, Modifier.press(0.9f) { app.sheet = null }, "Close")
+            }
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
+    }
+}
+
+@Composable
+private fun FormSheet(title: String, canSave: Boolean, saveLabel: String = "Save", onSave: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val app = LocalApp.current
+    SheetFrame(title) {
+        content()
+        Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(10.dp)) {
+            GhostButton("Cancel") { app.sheet = null }
+            SolidButton(saveLabel, modifier = Modifier.weight(1f), enabled = canSave) { app.sheet = null; onSave() }
         }
     }
 }
 
+/** Two-column choices; the picked one turns black with a lime note. */
+@Composable
+private fun Choices(options: List<Triple<Route?, String, String>>, picked: (Route?) -> Boolean, onPick: (Route?) -> Unit) {
+    options.chunked(2).forEach { pair ->
+        Row(Modifier.height(IntrinsicSize.Max), Arrangement.spacedBy(10.dp)) {
+            pair.forEach { (route, name, note) ->
+                val on = picked(route)
+                val fill by animateColorAsState(if (on) (if (LocalDark.current) Color.White else DS.ink) else DS.field, label = "choice")
+                val ink = if (on) (if (LocalDark.current) DS.ink else Color.White) else DS.text
+                Row(Modifier.weight(1f).press(0.95f) { onPick(route) }.semantics { selected = on }.fillMaxHeight().background(fill, RoundedCornerShape(24.dp)).padding(12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    CircleIcon(route?.icon ?: Ico.dots, if (on) DS.lime else DS.blue, if (on) DS.ink else Color.White, 44.dp, 21.dp)
+                    Column { T(name, 16, 700, color = ink); T(note, 13, 500, color = ink.copy(alpha = 0.65f)) }
+                }
+            }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+fun AddSheet() {
+    val app = LocalApp.current
+    SheetFrame("What are you adding?") {
+        Choices(listOf(Triple(Route.Notes, "Note", "Write it down"), Triple(Route.Cards, "Card", "Type or tap it"), Triple(Route.Passwords, "Key", "Site login"), Triple(Route.Codes, "Code", "Two-step login")), { false }) { app.add(it!!) }
+    }
+}
+
+@Composable
+fun FilterSheet(s: Sheet.Filter) {
+    val app = LocalApp.current
+    var pick by remember { mutableStateOf(s.current) }
+    SheetFrame("Show") {
+        Choices(listOf<Triple<Route?, String, String>>(Triple(null, "Everything", "${app.store.vault.count} items")) + Route.entries.map { Triple(it, it.title, it.counted(it.count(app.store.vault))) }, { it == pick }) { pick = it }
+        Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(10.dp)) {
+            GhostButton("Reset") { pick = null }
+            SolidButton("Apply", modifier = Modifier.weight(1f)) { app.sheet = null; s.onApply(pick) }
+        }
+    }
+}
 
 @Composable
 fun CardForm(initial: Card) {
     val app = LocalApp.current
     var c by remember { mutableStateOf(initial) }
-    val tint = Route.Cards.tint
     val nfc = rememberCardTap { r -> c = c.copy(number = r.number.chunked(4).joinToString(" "), expiry = r.expiry, holder = c.holder.ifBlank { r.holder }) }
-    FormPanel(if (initial.number.isEmpty()) "New card" else "Edit card", tint, c.digits.length >= 12, onSave = {
+    FormSheet(if (initial.number.isEmpty()) "New card" else "Edit card", c.digits.length >= 12, onSave = {
+        val c = c.copy(updated = System.currentTimeMillis().toDouble())
         app.store.update { v -> v.copy(cards = if (v.cards.any { it.id == c.id }) v.cards.map { if (it.id == c.id) c else it } else v.cards + c) }
-        app.openId = c.id; app.route = Route.Cards
+        app.show(Route.Cards, c.id)
     }) {
-        Box(Modifier.fillMaxWidth().padding(end = 5.dp), contentAlignment = Alignment.Center) { ComicCard(c, 290.dp, revealed = true) }
-        TapHint(nfc, tint)
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { PaymentCard(c, 300.dp, revealed = true) }
+        TapHint(nfc)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            Comic.cardFills.forEachIndexed { i, f ->
-                Box(Modifier.padding(5.dp).size(34.dp).comic(f, if (c.style == i) 0.dp else 3.dp, border = if (c.style == i) 3.5.dp else 2.dp).clickable { c = c.copy(style = i) })
+            cardStyles.forEachIndexed { i, (fill, ink) ->
+                val picked = Math.floorMod(c.style, cardStyles.size) == i
+                Box(Modifier.padding(4.dp).press(0.88f) { c = c.copy(style = i) }.size(44.dp).background(fill, CircleShape)
+                    .border(1.dp, DS.muted.copy(alpha = 0.4f), CircleShape).semantics { selected = picked; contentDescription = "Card colour ${i + 1}" }, contentAlignment = Alignment.Center) {
+                    if (picked) Icon(Ico.check, null, Modifier.size(22.dp), tint = ink)
+                }
             }
         }
-        ComicField("Nickname", c.nickname, { c = c.copy(nickname = it) }, tint, "Travel card")
-        ComicField("Name on card", c.holder, { c = c.copy(holder = it) }, tint, "As printed")
-        ComicField("Card number", c.number, { c = c.copy(number = it) }, tint, "4242 4242 4242 4242", mono = true, keyboard = KeyboardType.Number)
+        Field("Nickname", c.nickname, { c = c.copy(nickname = it) }, "Travel card")
+        Field("Name on card", c.holder, { c = c.copy(holder = it) }, "As printed")
+        Field("Card number", c.number, { c = c.copy(number = it) }, "4242 4242 4242 4242", mono = true, keyboard = KeyboardType.Number)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ComicField("Expires", c.expiry, { c = c.copy(expiry = it) }, tint, "MM/YY", mono = true, modifier = Modifier.weight(1f))
-            ComicField("Security code", c.cvv, { c = c.copy(cvv = it) }, tint, "123", mono = true, secure = true, keyboard = KeyboardType.NumberPassword, modifier = Modifier.weight(1f))
+            Field("Expires", c.expiry, { c = c.copy(expiry = it) }, "MM/YY", mono = true, modifier = Modifier.weight(1f))
+            Field("Security code", c.cvv, { c = c.copy(cvv = it) }, "123", mono = true, secure = true, keyboard = KeyboardType.NumberPassword, modifier = Modifier.weight(1f))
         }
     }
 }
@@ -109,22 +142,20 @@ fun LoginForm(initial: Login) {
     val app = LocalApp.current
     var l by remember { mutableStateOf(initial) }
     var show by remember { mutableStateOf(false) }
-    val tint = Route.Passwords.tint
-    FormPanel(if (initial.site.isEmpty()) "New key" else "Edit key", tint, l.site.isNotBlank() && l.password.isNotEmpty(), onSave = {
+    FormSheet(if (initial.site.isEmpty()) "New key" else "Edit key", l.site.isNotBlank() && l.password.isNotEmpty(), onSave = {
         val saved = l.copy(updated = System.currentTimeMillis().toDouble())
         app.store.update { v -> v.copy(logins = if (v.logins.any { it.id == saved.id }) v.logins.map { if (it.id == saved.id) saved else it } else v.logins + saved) }
-        app.openId = saved.id; app.route = Route.Passwords
+        app.show(Route.Passwords, saved.id)
     }) {
-        ComicField("Website or app", l.site, { l = l.copy(site = it) }, tint, "github.com")
-        ComicField("Username or email", l.username, { l = l.copy(username = it) }, tint, "you@example.com", keyboard = KeyboardType.Email)
-        ComicField("Password", l.password, { l = l.copy(password = it) }, tint, "", mono = true, secure = !show) {
-            Icon(if (show) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, null, tint = LocalContentColor().copy(alpha = 0.6f),
-                modifier = Modifier.size(20.dp).clickable { show = !show })
+        Field("Website or app", l.site, { l = l.copy(site = it) }, "github.com")
+        Field("Username or email", l.username, { l = l.copy(username = it) }, "you@example.com", keyboard = KeyboardType.Email)
+        Field("Password", l.password, { l = l.copy(password = it) }, "", mono = true, secure = !show) {
+            RevealButton(show, "password") { show = !show }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ComicButton("Generate", tint, icon = Icons.Filled.AutoAwesome) { l = l.copy(password = Strength.generate()); show = true }
+            PillButton("Generate", DS.lime, DS.ink) { l = l.copy(password = Strength.generate()); show = true }
             Spacer(Modifier.weight(1f))
-            if (l.password.isNotEmpty()) Segments(Strength.score(l.password))
+            if (l.password.isNotEmpty()) StrengthMeter(Strength.score(l.password))
         }
     }
 }
@@ -140,43 +171,43 @@ fun CodeForm() {
     val parsed = if (byLink) TOTP.parse(uri) else null
     val draft = parsed ?: acc
     val valid = if (byLink) parsed != null else TOTP.base32(acc.secret) != null
-    val tint = Route.Codes.tint
-    FormPanel("New code", tint, valid, "Add code!", onSave = {
+    FormSheet("New code", valid, "Add code", onSave = {
         app.store.update { v -> v.copy(otps = v.otps + draft) }
-        app.openId = draft.id; app.route = Route.Codes
+        app.show(Route.Codes, draft.id)
     }) {
-        Panel(Modifier.fillMaxWidth(), Comic.yellow, draft.issuer.ifEmpty { "Your code" }, Comic.yellow) {
-            Text(if (valid) TOTP.code(draft.secret, app.now, draft.digits, draft.period)?.let(::spaced) ?: "––– –––" else "––– –––", Modifier.fillMaxWidth(),
-                fontFamily = Display, fontSize = 46.sp, color = Comic.ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        On(Color.White) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).silk(Color(0xFF0D0D0D)).padding(horizontal = 24.dp, vertical = 20.dp)) {
+                T(draft.issuer.ifEmpty { "Your code" }, 16, 500, color = Color(0xFFC9C9C9))
+                T(if (valid) TOTP.code(draft.secret, app.now, draft.digits, draft.period)?.let(::spaced) ?: "––– –––" else "––– –––", 40, 700)
+            }
         }
-        Row(Modifier.fillMaxWidth().comic(Comic.paper(LocalDark.current), 3.dp).padding(4.dp)) {
+        Row(Modifier.fillMaxWidth().background(DS.field, CircleShape).padding(5.dp)) {
             listOf(true to "Setup link", false to "Setup key").forEach { (link, label) ->
-                Box(Modifier.weight(1f).background(if (byLink == link) tint else Color.Transparent, Comic.shape)
-                    .clickable { byLink = link }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-                    Text(label.uppercase(), fontSize = 15.sp, fontFamily = Display, color = if (byLink == link) Comic.ink else LocalContentColor().copy(alpha = 0.6f))
+                val on = byLink == link
+                val fill by animateColorAsState(if (on) DS.blue else DS.blue.copy(alpha = 0f), label = "tab")
+                Box(Modifier.weight(1f).press { byLink = link }.heightIn(min = 46.dp).background(fill, CircleShape).semantics { selected = on }, contentAlignment = Alignment.Center) {
+                    T(label, 16, 700, color = if (on) Color.White else DS.text)
                 }
             }
         }
         if (byLink) {
-            ComicField("Setup link", uri, { uri = it }, tint, "otpauth://totp/…", mono = true)
+            Field("Setup link", uri, { uri = it }, "otpauth://totp/…", mono = true)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ComicButton("Paste", Comic.paper(LocalDark.current), icon = Icons.Filled.ContentPaste) {
+                PillButton("Paste", DS.lime, DS.ink) {
                     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.primaryClip?.getItemAt(0)?.text?.toString()?.trim()?.let { uri = it }
                 }
                 Spacer(Modifier.width(12.dp))
-                if (uri.isNotEmpty()) Text(if (parsed == null) "Not a valid otpauth:// link" else "Link recognised", fontSize = 12.sp,
-                    fontFamily = Display, color = if (parsed == null) Comic.pink else LocalContentColor())
+                if (uri.isNotEmpty()) { if (parsed == null) Chip("Not a valid otpauth:// link", DS.red, Color.White) else Chip("Link recognised") }
             }
         } else {
-            ComicField("Issuer", acc.issuer, { acc = acc.copy(issuer = it) }, tint, "GitHub")
-            ComicField("Account", acc.account, { acc = acc.copy(account = it) }, tint, "you@example.com")
-            ComicField("Setup key", acc.secret, { acc = acc.copy(secret = it) }, tint, "JBSW Y3DP EHPK 3PXP", mono = true, secure = !showKey) {
-                Icon(if (showKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, null, tint = LocalContentColor().copy(alpha = 0.6f),
-                    modifier = Modifier.size(20.dp).clickable { showKey = !showKey })
+            Field("Issuer", acc.issuer, { acc = acc.copy(issuer = it) }, "GitHub")
+            Field("Account", acc.account, { acc = acc.copy(account = it) }, "you@example.com")
+            Field("Setup key", acc.secret, { acc = acc.copy(secret = it) }, "JBSW Y3DP EHPK 3PXP", mono = true, secure = !showKey) {
+            RevealButton(showKey, "setup key") { showKey = !showKey }
             }
             if (acc.secret.isNotEmpty() && TOTP.base32(acc.secret) == null)
-                Bubble("Setup keys use only letters A–Z and digits 2–7", fill = Comic.pink)
+                Notice("Setup keys use only letters A–Z and digits 2–7", DS.red, Color.White)
         }
     }
 }
@@ -211,19 +242,23 @@ fun rememberCardTap(onRead: (CardReader.Result) -> Unit): TapState {
 }
 
 @Composable
-fun TapHint(state: TapState, tint: Color) {
-    if (state == TapState.Unavailable) return
-    val (text, color) = when (state) {
-        TapState.Off -> "Turn on NFC in Settings to add a card by tapping it" to LocalContentColor().copy(alpha = 0.6f)
-        TapState.Waiting -> "Tap your contactless card on the back of the phone to fill this in" to LocalContentColor()
-        TapState.Reading -> "Reading the card… keep it still" to LocalContentColor()
-        TapState.Read -> "Card read — add the security code and name" to LocalContentColor()
-        else -> "Couldn't read that card. Hold it flat on the back for a second" to LocalContentColor()
+fun TapHint(state: TapState) {
+    val text = when (state) {
+        TapState.Unavailable -> return
+        TapState.Off -> "Turn on NFC in Settings to add a card by tapping it"
+        TapState.Waiting -> "Tap your contactless card on the back of the phone to fill this in"
+        TapState.Reading -> "Reading the card… keep it still"
+        TapState.Read -> "Card read. Add the security code and name"
+        TapState.Failed -> "Couldn't read that card. Hold it flat on the back for a second"
     }
-    Row(Modifier.fillMaxWidth().comic(if (state == TapState.Failed) Comic.yellow else Comic.paper(LocalDark.current), 3.dp).padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        LetterBadge(if (state == TapState.Read) "✓" else "N", if (state == TapState.Read) Comic.teal else tint, 32.dp)
-        Spacer(Modifier.width(10.dp))
-        Text(text, fontSize = 13.sp, color = color)
+    val failed = state == TapState.Failed
+    Row(Modifier.fillMaxWidth().background(if (failed) DS.amber else DS.field, RoundedCornerShape(30.dp)).padding(6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        CircleIcon(if (state == TapState.Read) Ico.check else Ico.tap, if (state == TapState.Read) DS.lime else DS.blue, if (state == TapState.Read) DS.ink else Color.White, 46.dp, 23.dp,
+            if (state == TapState.Reading) Modifier.pulse(DS.blue) else Modifier)
+        T(text, 14, 600, Modifier.weight(1f).padding(end = 10.dp), if (failed) DS.ink else DS.text, 3)
     }
 }
+
+@Composable
+private fun PillButton(text: String, fill: Color, ink: Color, onClick: () -> Unit) =
+    Box(Modifier.press(0.92f, onClick = onClick).heightIn(min = 46.dp).background(fill, CircleShape).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) { T(text, 15, 700, color = ink) }

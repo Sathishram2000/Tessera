@@ -20,6 +20,7 @@ struct Card: Codable, Identifiable, Equatable {
     var expiry = ""
     var cvv = ""
     var style = 0
+    var updated: Date?   // missing on cards saved before 2.2
 
     var digits: String { number.filter(\.isNumber) }
     var last4: String { String(digits.suffix(4)) }
@@ -64,6 +65,37 @@ struct Vault: Codable {
     var otps: [OTPAccount] = []
 }
 
+/// What a sync brought in.
+struct Merged {
+    var vault: Vault
+    var added = 0
+    var updated = 0
+}
+
+extension Vault {
+    /// Adds what is missing here and takes the other side's copy of an item only when it was changed later there.
+    /// Nothing is ever removed, so an item deleted on one device comes back if the other still has it. (Core.kt does the same.)
+    func merging(_ other: Vault) -> Merged {
+        var out = Merged(vault: self)
+        func take<T: Identifiable>(_ path: WritableKeyPath<Vault, [T]>, _ changed: (T) -> Date?) where T.ID == UUID {
+            for item in other[keyPath: path] {
+                if let i = out.vault[keyPath: path].firstIndex(where: { $0.id == item.id }) {
+                    // more than 1 ms: the trip through JSON can shift a date by a hair
+                    let mine = changed(out.vault[keyPath: path][i])?.timeIntervalSince1970 ?? 0
+                    if (changed(item)?.timeIntervalSince1970 ?? 0) > mine + 0.001 { out.vault[keyPath: path][i] = item; out.updated += 1 }
+                } else {
+                    out.vault[keyPath: path].append(item); out.added += 1
+                }
+            }
+        }
+        take(\.notes) { $0.updated }
+        take(\.cards) { $0.updated }
+        take(\.logins) { $0.updated }
+        take(\.otps) { _ in nil }   // codes can't be edited, only added
+        return out
+    }
+}
+
 // MARK: - Encryption (AES-GCM, key kept in the login Keychain)
 
 enum VaultError: Error { case keychain(OSStatus), corrupt }
@@ -71,11 +103,11 @@ enum VaultError: Error { case keychain(OSStatus), corrupt }
 enum VaultCrypto {
     static let service = "app.tessera.vault"
 
-    static func keychainKey(create: Bool) throws -> SymmetricKey {
+    static func keychainKey(create: Bool, account: String = "vault-key") throws -> SymmetricKey {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: "vault-key",
+            kSecAttrAccount as String: account,
             kSecReturnData as String: true,
         ]
         var out: CFTypeRef?
@@ -87,7 +119,7 @@ enum VaultCrypto {
         let add: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: "vault-key",
+            kSecAttrAccount as String: account,
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlocked,
             kSecValueData as String: key.withUnsafeBytes { Data($0) },
         ]
@@ -118,12 +150,14 @@ final class Store: ObservableObject {
     private var key: SymmetricKey?
     let url: URL
 
-    init() {
+    static let directory: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Tessera", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        url = dir.appendingPathComponent("vault.bin")
-    }
+        return dir
+    }()
+
+    init() { url = Self.directory.appendingPathComponent("vault.bin") }
 
     private var started = false
 
@@ -185,6 +219,14 @@ final class Store: ObservableObject {
         vault[keyPath: path].removeAll { $0.id == item.id }
     }
 
+    /// Takes what is new from a synced vault. Nil if this vault never opened: merging into it could not be saved.
+    func merge(_ other: Vault) -> Merged? {
+        guard loadError == nil else { return nil }
+        let m = vault.merging(other)
+        if m.added + m.updated > 0 { vault = m.vault }
+        return m
+    }
+
     func flash(_ message: String) {
         toast = message
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in
@@ -197,6 +239,8 @@ final class Store: ObservableObject {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(text, forType: .string)
+        // Tells clipboard histories, ours included, not to keep it.
+        if sensitive { pb.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")) }
         let stamp = pb.changeCount
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         flash(sensitive ? "\(label) copied · clears in 30s" : "\(label) copied")
@@ -283,6 +327,45 @@ enum Strength {
 // MARK: - Self-check (`Tessera --selftest`)
 
 enum SelfTest {
+    private static func clipboard() {
+        let s = ClipStore(preview: [], limit: 2)
+        s.add("one", app: "a"); s.add("two", app: "b"); s.togglePin(s.clips[0])
+        s.add("three", app: nil); s.add("four", app: nil)
+        precondition(s.clips.map(\.text) == ["four", "three", "two"])          // "one" fell off, pinned "two" didn't
+        s.add("two", app: nil)
+        precondition(s.clips.map(\.text) == ["two", "four", "three"] && s.clips[0].pinned && s.clips[0].app == "b")
+        s.clear()
+        precondition(s.clips.map(\.text) == ["two"])
+        precondition(!ClipStore.shouldRecord(types: ["public.utf8-plain-text", "org.nspasteboard.ConcealedType"], frontmost: "x"))
+        precondition(ClipStore.shouldRecord(types: ["public.utf8-plain-text"], frontmost: "x"))
+        if let me = Bundle.main.bundleIdentifier { precondition(!ClipStore.shouldRecord(types: [], frontmost: me)) }
+        let kinds = ["#FF6B3D", "https://a.dev/x", "1,299.00", "let f = { x in\n}", "hello there"].map { Clip(text: $0).kind }
+        precondition(kinds == [.color, .link, .number, .code, .text])
+    }
+
+    private static func merging() {
+        let old = Date(timeIntervalSince1970: 1_700_000_000.123), new = old + 60
+        var here = Vault(), there = Vault()
+        let both = Note(title: "same", updated: old), mine = Note(title: "mine", updated: old)
+        let a = Login(site: "a", password: "old", updated: old), b = Login(site: "b", password: "new", updated: new)
+        let plain = Card(nickname: "old"), code = OTPAccount(issuer: "x", secret: "JBSWY3DPEHPK3PXP")
+        here.notes = [both, mine]; here.logins = [a, b]; here.cards = [plain]
+        there.notes = [both, Note(title: "theirs", updated: old)]
+        there.logins = [a, b]; there.logins[0].password = "newer"; there.logins[0].updated = new; there.logins[1].password = "older"; there.logins[1].updated = old
+        there.cards = [plain]; there.cards[0].nickname = "edited"; there.cards[0].updated = new
+        there.otps = [code]
+        // through the real wire format, dates included
+        let sent = try! Sync.vault(from: Sync.frames(for: there, code: "ABCD2345"), code: "ABCD2345")
+        let m = here.merging(sent)
+        precondition(m.added == 2 && m.updated == 2)
+        precondition(m.vault.notes.map(\.title) == ["same", "mine", "theirs"] && m.vault.logins.map(\.password) == ["newer", "new"])
+        precondition(m.vault.cards[0].nickname == "edited" && m.vault.otps == [code])
+        let again = m.vault.merging(sent)
+        precondition(again.added == 0 && again.updated == 0)
+        // cards saved before 2.2 have no date
+        precondition((try? JSONDecoder().decode(Card.self, from: Data(#"{"id":"\#(UUID())","nickname":"n","holder":"","number":"","expiry":"","cvv":"","style":1}"#.utf8)))?.updated == nil)
+    }
+
     static func run() {
         let rfc = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ" // "12345678901234567890"
         precondition(TOTP.code(secret: rfc, date: Date(timeIntervalSince1970: 59), digits: 8) == "94287082")
@@ -312,12 +395,21 @@ enum SelfTest {
         precondition(back.notes.first?.title == "Sync ✓" && back.otps.first?.secret == "JBSWY3DPEHPK3PXP")
         precondition((try? Sync.vault(from: frames, code: "WRONG234")) == nil)
         precondition(Sync.newCode().count == 8)
+        precondition(Sync.qr(frames[0]).flatMap { $0.cgImage(forProposedRect: nil, context: nil, hints: nil) }.map { Sync.read($0) } == [frames[0]])
+        var half = Sync.Assembler()
+        precondition(!half.add("https://a.dev") && !half.add("TSR1:s:5:2:AAAA") && half.add("TSR1:s:0:2:AAAA") && !half.complete)
+        merging()
+        let noon = Date(timeIntervalSince1970: 1_750_000_000), day = 86_400.0
+        let act = ChartData.activity([noon, noon - 3 * day, noon - 3 * day, noon - 40 * day], now: noon)
+        precondition(act?.values.count == 14 && act?.marked == 10 && act?.values[13] == 1 && act?.bottom[1] == "3 in all")   // 40 days ago is out of range
+        precondition(ChartData.activity([noon - 40 * day], now: noon) == nil && ChartData.strength([Login(site: "a", password: "x")]) == nil)
         precondition(Calc.afterEquals("1+1=", at: 3) == "1+1= 2")
         precondition(Calc.afterEquals("rent: 1,200 + 300*2=\nnext", at: 19) == "rent: 1,200 + 300*2= 1800\nnext")
         precondition(Calc.afterEquals("(2+3)×4 - 10% =", at: 14) == "(2+3)×4 - 10% = 19.9")
         precondition(Calc.afterEquals("7/2=", at: 3) == "7/2= 3.5")
         precondition(Calc.afterEquals("a = b", at: 2) == nil && Calc.afterEquals("42=", at: 2) == nil && Calc.afterEquals("1/0=", at: 3) == nil)
         precondition(Calc.afterEquals("1+1=x", at: 3) == nil)
+        clipboard()
         print("selftest: all checks passed")
     }
 }

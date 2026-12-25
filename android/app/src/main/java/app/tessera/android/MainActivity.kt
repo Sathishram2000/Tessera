@@ -9,6 +9,7 @@ import android.os.Bundle
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import android.os.PersistableBundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -16,8 +17,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.material.icons.filled.NorthEast
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.layout.requiredSize
@@ -26,8 +25,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -47,7 +44,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -60,12 +56,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -75,6 +65,11 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -86,7 +81,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,9 +104,13 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         setContent {
             val dark = isSystemInDarkTheme()
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
-                CompositionLocalProvider(LocalApp provides app, LocalDark provides dark) {
+                CompositionLocalProvider(LocalApp provides app, LocalDark provides dark, LocalContentColor provides if (dark) Color.White else DS.ink,
+                    LocalTextStyle provides TextStyle(fontFamily = Urbanist)) {
+                    // the lock and the detail screens are always black, so their status bar icons are always light
+                    val blackScreen = app.locked || app.stack.last().page is Page.Detail
+                    SideEffect { WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !dark && !blackScreen }
                     // the vault isn't even composed until the fingerprint / phone lock lets you in
-                    if (app.locked) LockScreen() else Root()
+                    if (app.locked) DarkScreen { LockScreen() } else Root()
                 }
             }
         }
@@ -151,23 +149,48 @@ sealed interface Sheet {
     data class CardEdit(val card: Card) : Sheet
     data class LoginEdit(val login: Login) : Sheet
     data object Code : Sheet
+    /** What kind of item to add. */
+    data object Add : Sheet
+    /** Which section the list shows. */
+    data class Filter(val current: Route?, val onApply: (Route?) -> Unit) : Sheet
 }
+
+data class Confirm(val title: String, val message: String, val onConfirm: () -> Unit)
+
+sealed interface Page {
+    data object Home : Page
+    data class Items(val filter: Route?, val search: Boolean = false) : Page
+    data class Detail(val route: Route, val id: String) : Page
+    data object Health : Page
+    data object Sync : Page
+}
+/** [id] keeps each visit's scroll position and search apart. */
+data class Entry(val id: Int, val page: Page)
 
 /** Navigation + selection, shared by every screen (the Android twin of the Mac's UIState). */
 class AppState(val store: VaultStore, private val context: Context) {
-    var route by mutableStateOf(Route.Home)
-    var homeFocus by mutableStateOf(Route.Notes)
-    var openId by mutableStateOf<String?>(null)
+    var stack by mutableStateOf(listOf(Entry(0, Page.Home))); private set
+    /** Whether the last move went deeper, which decides the slide's direction. */
+    var forward by mutableStateOf(true); private set
+    private var visits = 0
     var sheet by mutableStateOf<Sheet?>(null)
-    var syncing by mutableStateOf(false)
-    var query by mutableStateOf("")
+    var confirm by mutableStateOf<Confirm?>(null)
     var toast by mutableStateOf<String?>(null)
     var now by mutableLongStateOf(System.currentTimeMillis())
     var locked by mutableStateOf(true)
     var lockError by mutableStateOf<String?>(null)
     var unlock: () -> Unit = {}
 
-    fun go(r: Route, id: String? = null) { route = r; openId = id; query = "" }
+    fun go(p: Page) { forward = true; stack = stack + Entry(++visits, p) }
+    fun back() { if (stack.size > 1) { forward = false; stack = stack.dropLast(1) } }
+    /** Shows an item after saving it, unless its page is already the one underneath. */
+    fun show(r: Route, id: String) { val p = Page.Detail(r, id); if (stack.last().page != p) go(p) }
+    fun add(r: Route) = when (r) {
+        Route.Notes -> newNote()
+        Route.Cards -> sheet = Sheet.CardEdit(Card(style = store.vault.cards.size))
+        Route.Passwords -> sheet = Sheet.LoginEdit(Login())
+        Route.Codes -> sheet = Sheet.Code
+    }
 
     fun flash(message: String) { toast = message }
 
@@ -187,7 +210,7 @@ class AppState(val store: VaultStore, private val context: Context) {
         }
     }
 
-    fun newNote() { val n = Note(); store.update { it.copy(notes = listOf(n) + it.notes) }; go(Route.Notes, n.id) }
+    fun newNote() { val n = Note(); store.update { it.copy(notes = listOf(n) + it.notes) }; sheet = null; go(Page.Detail(Route.Notes, n.id)) }
 }
 
 val LocalApp = staticCompositionLocalOf<AppState> { error("no app") }

@@ -26,7 +26,7 @@ data class Note(val id: String = newId(), val title: String = "", val body: Stri
 @Serializable
 data class Card(
     val id: String = newId(), val nickname: String = "", val holder: String = "", val number: String = "",
-    val expiry: String = "", val cvv: String = "", val style: Int = 0,
+    val expiry: String = "", val cvv: String = "", val style: Int = 0, val updated: Double = 0.0,   // 0: saved before 2.2
 ) {
     val digits get() = number.filter { it.isDigit() }
     val last4 get() = digits.takeLast(4)
@@ -55,6 +55,27 @@ data class Vault(
     /** Logins whose password is shared with another login. */
     val reusedIds: Set<String>
         get() = logins.groupBy { it.password }.values.filter { it.size > 1 }.flatten().map { it.id }.toSet()
+}
+
+/** What a sync brought in. */
+class Merged(val vault: Vault, val added: Int, val updated: Int)
+
+/**
+ * Adds what is missing here and takes the other side's copy of an item only when it was changed later there.
+ * Nothing is ever removed, so an item deleted on one device comes back if the other still has it. (The Mac's Vault.merging does the same.)
+ */
+fun Vault.merging(other: Vault): Merged {
+    var added = 0; var updated = 0
+    fun <T> take(mine: List<T>, theirs: List<T>, id: (T) -> String, changed: (T) -> Double): List<T> {
+        val sent = theirs.associateBy(id)
+        val have = mine.mapTo(HashSet(), id)
+        // more than 1 ms: the trip through JSON can shift a date by a hair
+        val kept = mine.map { m -> sent[id(m)]?.takeIf { changed(it) > changed(m) + 1 }?.also { updated++ } ?: m }
+        return kept + sent.values.filter { id(it) !in have }.also { added += it.size }
+    }
+    val v = Vault(take(notes, other.notes, { it.id }, { it.updated }), take(cards, other.cards, { it.id }, { it.updated }),
+        take(logins, other.logins, { it.id }, { it.updated }), take(otps, other.otps, { it.id }, { 0.0 }))   // codes can't be edited, only added
+    return Merged(v, added, updated)
 }
 
 val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -153,7 +174,7 @@ object Strength {
     }
 }
 
-// MARK: Sync — reads the Mac's looping QR frames (format documented in the Mac app's Sync.swift)
+// MARK: Sync — writes and reads the looping QR frames (format documented in the Mac app's Sync.swift)
 
 object Sync {
     private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -170,8 +191,8 @@ object Sync {
     private fun key(code: String, salt: ByteArray) = SecretKeySpec(
         SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(PBEKeySpec(normalize(code).toCharArray(), salt, ROUNDS, 256)).encoded, "AES")
 
-    /** The vault as looping QR frames `TSR1:<session>:<i>:<n>:<base64>`, exactly what the Mac shows. */
-    fun frames(v: Vault, code: String): List<String> {
+    /** The vault as looping QR frames `TSR1:<session>:<i>:<n>:<base64>`, exactly what the Mac shows. A smaller [slice] makes coarser codes that a webcam reads more easily. */
+    fun frames(v: Vault, code: String, slice: Int = SLICE): List<String> {
         val deflater = java.util.zip.Deflater(java.util.zip.Deflater.BEST_COMPRESSION, true)   // raw DEFLATE, like Apple's .zlib
         deflater.setInput(json.encodeToString(Vault.serializer(), v).toByteArray(Charsets.UTF_8)); deflater.finish()
         val packed = ByteArrayOutputStream().also { out -> val buf = ByteArray(8192); while (!deflater.finished()) out.write(buf, 0, deflater.deflate(buf)) }.toByteArray()
@@ -182,7 +203,7 @@ object Sync {
         val sealed = Cipher.getInstance("AES/GCM/NoPadding").run { init(Cipher.ENCRYPT_MODE, key(code, salt), GCMParameterSpec(128, nonce)); doFinal(packed) }
         val blob = salt + nonce + sealed
         val session = "%08x".format(rnd.nextInt())
-        val parts = blob.toList().chunked(SLICE).map { it.toByteArray() }
+        val parts = blob.toList().chunked(slice).map { it.toByteArray() }
         return parts.mapIndexed { i, p -> "TSR1:$session:$i:${parts.size}:${java.util.Base64.getEncoder().encodeToString(p)}" }
     }
 
@@ -200,8 +221,9 @@ object Sync {
             if (p.size != 5 || p[0] != "TSR1") return false
             val i = p[2].toIntOrNull() ?: return false
             val n = p[3].toIntOrNull() ?: return false
+            if (n < 1 || i !in 0 until n) return false
             val data = try { java.util.Base64.getDecoder().decode(p[4]) } catch (e: IllegalArgumentException) { return false }
-            if (p[1] != session) { session = p[1]; parts.clear() }
+            if (p[1] != session || n != total) { session = p[1]; parts.clear() }
             total = n
             parts[i] = data
             return true

@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import Carbon.HIToolbox
 
-// MARK: - Quick save: press ⌥⌘S on a login page, Tessera reads the site and email from the screen
+// MARK: - Quick save: press ⌥⌘S on a login page and the app reads the site and email from the screen
 // (Accessibility) and saves the login. macOS hides password fields from every app, so the password is
 // typed once into the panel — or generated, then typed into the page for you.
 
@@ -33,12 +33,12 @@ final class QuickSave: ObservableObject {
     private func show() {
         let locked = MainActor.assumeIsolated { () -> Bool in   // locked: bring the app up to unlock first
             guard !AppLock.shared.open else { return false }
-            NSApp.activate(); AppLock.shared.unlock(); return true
+            AppDelegate.showMainWindow(); AppLock.shared.unlock(); return true
         }
         if locked { return }
         guard let store, store.unlocked else { NSSound.beep(); return }
         AutoType.shared.close()
-        let trusted = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+        let trusted = Paster.requestAccess()
         let front = NSWorkspace.shared.frontmostApplication
         target = Target(site: front?.localizedName ?? "")
         login = Login(site: target.site)
@@ -58,7 +58,7 @@ final class QuickSave: ObservableObject {
             }
         }
 
-        let p = PickerPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 450),
+        let p = PickerPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 560),
                             styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
         p.isMovableByWindowBackground = true
         p.level = .floating
@@ -74,7 +74,7 @@ final class QuickSave: ObservableObject {
         p.makeKeyAndOrderFront(nil)
         DispatchQueue.main.async { p.invalidateShadow() }
         panel = p
-        if !trusted { store.flash("Allow Tessera in Privacy & Security › Accessibility so ⌥⌘S can read the page") }
+        if !trusted { store.flash("Allow \(appName) in Privacy & Security › Accessibility so ⌥⌘S can read the page") }
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             guard let self, e.window === self.panel else { return e }
@@ -205,51 +205,44 @@ final class QuickSave: ObservableObject {
     }
 }
 
-/// Comic panel matching the auto-type picker: site, username, password, Return saves.
+/// Site, username, password; Return saves.
 struct QuickSaveView: View {
     @EnvironmentObject private var qs: QuickSave
     @State private var show = false
     @FocusState private var focus: Int?
-    private let tint = Ink.teal
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Tag(text: qs.existing == nil ? "Save login" : "Update login", color: tint)
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 12) {
-                    IconSquare(letter: qs.login.site.isEmpty ? "?" : qs.login.site, fill: tint, size: 38)
-                    Text(qs.existing == nil ? "Read from the page you were on" : "You already have this one — saving replaces its password")
-                        .font(.system(size: 13, weight: .medium)).opacity(0.75)
-                }
-                ComicField(label: "Website or app", text: $qs.login.site, prompt: "example.com", tint: tint)
-                    .focused($focus, equals: 0)
-                ComicField(label: "Username or email", text: $qs.login.username, prompt: "you@example.com", tint: tint)
-                    .focused($focus, equals: 1)
-                ComicField(label: "Password", text: $qs.login.password, prompt: "Type it once", mono: show, secure: !show, tint: tint) {
-                    Button { show.toggle() } label: { Image(systemName: show ? "eye.slash" : "eye") }.buttonStyle(.plain)
-                }
-                .focused($focus, equals: 2)
-                HStack {
-                    StrengthBoxes(score: Strength.score(qs.login.password)).opacity(qs.login.password.isEmpty ? 0 : 1)
-                    Spacer()
-                    Button("Generate") { qs.generate(); show = true }.buttonStyle(.comic(Ink.yellow, size: 14, height: 30))
-                }
-                Spacer(minLength: 0)
-                HStack(spacing: 14) {
-                    Text(qs.willType ? "Also types it into the page's password field" : "Saved only in this Mac's vault")
-                        .font(.system(size: 11, weight: .medium)).opacity(0.7)
-                    Spacer()
-                    Text("esc").font(.system(size: 11)).opacity(0.7)
-                    Button(qs.willType ? "Save & fill!" : "Save!") { qs.save() }
-                        .buttonStyle(.comic(tint)).disabled(!qs.canSave).opacity(qs.canSave ? 1 : 0.5)
+        let isNew = qs.existing == nil
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                LetterBadge(text: qs.login.site, tone: .blue).frame(width: 48, height: 48)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(isNew ? "Save Login" : "Update Login").font(.ds(22, .bold))
+                    Text(isNew ? "Read from the page you were on" : "Already saved. This replaces its password.")
+                        .font(.ds(12)).foregroundStyle(DS.muted)
                 }
             }
-            .padding(20)
+            Field(label: "Website or app", text: $qs.login.site, prompt: "example.com").focused($focus, equals: 0)
+            Field(label: "Username or email", text: $qs.login.username, prompt: "you@example.com").focused($focus, equals: 1)
+            Field(label: "Password", text: $qs.login.password, prompt: "Type it once", mono: show, secure: !show) {
+                RevealButton(show: $show)
+            }
+            .focused($focus, equals: 2)
+            HStack {
+                StrengthMeter(score: Strength.score(qs.login.password)).opacity(qs.login.password.isEmpty ? 0 : 1)
+                Spacer()
+                Button("Generate") { qs.generate(); show = true }.buttonStyle(.pill(.lime, height: 38))
+            }
+            Spacer(minLength: 0)
+            ActionBar(title: qs.willType ? "Save & Fill" : "Save Login", leadingSymbol: "xmark", leadingLabel: "Cancel (esc)",
+                      leadingAction: { qs.close() }, action: { qs.save() })
+                .disabled(!qs.canSave)
+            Text(qs.willType ? "Also types it into the page's password field" : "Saved only in this Mac's vault")
+                .font(.ds(11)).foregroundStyle(DS.muted).frame(maxWidth: .infinity)
         }
-        .foregroundStyle(Ink.text)
-        .frame(width: 474, height: 444)
-        .comicBox(Ink.paper)
-        .padding(.trailing, 6).padding(.bottom, 6)   // room for the hard shadow inside the borderless window
+        .padding(22)
+        .frame(width: 480, height: 560)
+        .floatingWindow(DS.sheet)
         .onAppear {
             // Jump to the first thing still missing.
             focus = qs.login.site.isEmpty ? 0 : qs.login.username.isEmpty && !qs.target.passwordField ? 1 : 2

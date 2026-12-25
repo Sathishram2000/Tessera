@@ -48,6 +48,24 @@ class SyncTest {
         val a = Sync.Assembler()
         assertTrue(!a.add("https://example.com"))
         assertTrue(!a.add("TSR1:abc:x:2:zz"))
+        assertTrue(!a.add("TSR1:abc:5:2:AAAA"))
+    }
+
+    @Test fun mergeTakesOnlyWhatIsNewOrNewer() {
+        val both = Note("1", "same", updated = 1000.0); val a = Login("a", "a", password = "old", updated = 1000.0); val b = Login("b", "b", password = "new", updated = 9000.0)
+        val card = Card("c", "old"); val code = OTPAccount("o", "x", secret = "JBSWY3DPEHPK3PXP")
+        val here = Vault(listOf(both, Note("2", "mine", updated = 1000.0)), listOf(card), listOf(a, b))
+        val there = Vault(listOf(both.copy(updated = 1000.0002), Note("3", "theirs", updated = 1000.0)), listOf(card.copy(nickname = "edited", updated = 5000.0)),
+            listOf(a.copy(password = "newer", updated = 9000.0), b.copy(password = "older", updated = 1000.0)), listOf(code))
+        val x = Sync.Assembler().also { s -> Sync.frames(there, "ABCD2345", 200).forEach { assertTrue(s.add(it)) } }
+        val sent = Sync.open(x.blob(), "ABCD2345")
+        val m = here.merging(sent)
+        assertEquals(2 to 2, m.added to m.updated)
+        assertEquals(listOf("same", "mine", "theirs"), m.vault.notes.map { it.title })
+        assertEquals(listOf("newer", "new"), m.vault.logins.map { it.password })
+        assertEquals("edited", m.vault.cards.single().nickname)
+        assertEquals(listOf(code), m.vault.otps)
+        m.vault.merging(sent).let { assertEquals(0 to 0, it.added to it.updated) }
     }
 
     @Test fun totpMatchesRfc6238() {

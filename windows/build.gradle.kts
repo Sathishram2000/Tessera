@@ -16,7 +16,7 @@ dependencies {
     implementation("net.java.dev.jna:jna-platform:5.17.0")
 }
 
-// the models, crypto, TOTP, sync and the comic components are shared with the Android app
+// the models, crypto, TOTP, sync and text input are shared with the Android app
 sourceSets["main"].kotlin.srcDirs("src/main/kotlin", "../shared/core", "../shared/ui")
 
 kotlin { jvmToolchain(17) }
@@ -27,7 +27,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "Tessera"
-            packageVersion = "1.0.0"
+            packageVersion = "2.2.0"
             description = "Offline vault for notes, cards, passwords and 2FA codes"
             vendor = "Tessera"
             modules("jdk.crypto.ec")

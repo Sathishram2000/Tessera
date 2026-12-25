@@ -702,6 +702,7 @@ fun CardForm(initial: Card) {
     var c by remember { mutableStateOf(initial) }
     val tint = Route.Cards.tint
     FormPanel(if (initial.number.isEmpty()) "New card" else "Edit card", tint, c.digits.length >= 12, onSave = {
+        val c = c.copy(updated = System.currentTimeMillis().toDouble())
         app.store.update { v -> v.copy(cards = if (v.cards.any { it.id == c.id }) v.cards.map { if (it.id == c.id) c else it } else v.cards + c) }
         app.go(Route.Cards, c.id)
     }) {
@@ -808,7 +809,7 @@ fun SyncPanel() {
     Column(Modifier.fillMaxWidth().comic(Comic.bg(LocalDark.current), 6.dp)) {
         Tag("Sync to phone", Comic.yellow)
         Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Bubble("On your phone: open Tessera → tap the QR button → point the camera here until every part is in, then type this code.")
+            Bubble("On your phone: open Tessera → tap the QR button → Get from Mac → point the camera here until every part is in, then type this code.")
             Canvas(Modifier.size(320.dp).comic(Color.White, 5.dp).padding(10.dp)) {
                 val cell = size.width / matrix.width
                 for (y in 0 until matrix.height) for (x in 0 until matrix.width)
@@ -817,7 +818,7 @@ fun SyncPanel() {
             Text("Part ${i + 1} of ${frames.size}", fontFamily = Display, fontSize = 15.sp, color = LocalContentColor().copy(alpha = 0.7f))
             Text(code.chunked(4).joinToString(" "), Modifier.comic(Comic.yellow, 4.dp).padding(horizontal = 22.dp, vertical = 8.dp),
                 fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, fontSize = 34.sp, letterSpacing = 4.sp, color = Comic.ink)
-            Text("The QR codes are useless without this code. Syncing replaces what's on the phone.", fontSize = 12.sp, color = LocalContentColor().copy(alpha = 0.6f))
+            Text("The QR codes are useless without this code. The phone takes only what's new or changed later here.", fontSize = 12.sp, color = LocalContentColor().copy(alpha = 0.6f))
             ComicButton("Done", Comic.teal, Modifier.fillMaxWidth()) { app.sheet = null }
         }
     }

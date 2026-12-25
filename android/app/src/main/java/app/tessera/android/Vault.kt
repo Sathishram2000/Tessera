@@ -49,7 +49,12 @@ class VaultStore(context: Context) {
         tmp.renameTo(file)
     }
 
-    fun replace(v: Vault) { loadError = null; update { v } }
+    /** Takes what is new from a synced vault. */
+    fun merge(v: Vault): Merged {
+        // The vault here couldn't be read: keep that file aside and start again from the synced one.
+        if (loadError != null) { file.renameTo(File(file.parentFile, "vault.unreadable")); loadError = null }
+        return vault.merging(v).also { m -> update { m.vault } }
+    }
 
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

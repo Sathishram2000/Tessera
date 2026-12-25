@@ -335,3 +335,11 @@ fun SearchBox(query: String, onChange: (String) -> Unit, hint: String, tint: Col
         }
     }
 }
+
+/** Typing paper for notes. */
+object Paper {
+    val sheet = hex(0xFFF8E7)
+    val ink = hex(0x1E1C22)
+    val margin = hex(0xE5484D)
+    val type get() = Fonts.typewriter
+}

@@ -4,8 +4,11 @@ import CommonCrypto
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import AppKit
+import Vision
+import AVFoundation
 
-// MARK: - Sync to phone: the whole vault, encrypted, shown as a loop of QR codes
+// MARK: - Sync with the phone, either way: the sender shows its vault, encrypted, as a loop of QR codes;
+// the receiver reads them with its camera and takes only what is new to it (Vault.merging)
 //
 // Format (the Android app implements the same):
 //   json   = Vault as JSON, dates in milliseconds since 1970
@@ -13,8 +16,8 @@ import AppKit
 //   key    = PBKDF2-HMAC-SHA256(code, salt, 200_000 rounds, 32 bytes)
 //   blob   = salt(16) ‖ nonce(12) ‖ AES-GCM ciphertext ‖ tag(16)
 //   frame  = "TSR1:<session>:<index>:<count>:<base64 slice of blob>"
-// The 8-character code is shown on the Mac and typed on the phone; it is never inside a QR,
-// so a photo of the screen alone cannot open the vault.
+// The 8-character code is shown on the sender and typed on the receiver; it is never inside a QR.
+// Both are on the sender's screen though, so nobody else should be filming it.
 
 enum Sync {
     static let alphabet = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")   // no 0/O, 1/I
@@ -51,17 +54,32 @@ enum Sync {
         return parts.enumerated().map { "TSR1:\(session):\($0.offset):\(parts.count):\(Data($0.element).base64EncodedString())" }
     }
 
-    /// Reassembles and opens frames (used by the self-test; the phone does the same).
-    static func vault(from frames: [String], code: String) throws -> Vault {
-        var parts: [Int: Data] = [:]
-        var count = 0
-        for f in frames {
-            let p = f.split(separator: ":", maxSplits: 4).map(String.init)
-            guard p.count == 5, p[0] == "TSR1", let i = Int(p[2]), let n = Int(p[3]), let d = Data(base64Encoded: p[4]) else { throw Failure.badFrames }
-            parts[i] = d; count = n
+    /// Collects one session's frames in any order; a frame from another session starts over.
+    struct Assembler {
+        private(set) var total = 0
+        private var session = ""
+        private var parts: [Int: Data] = [:]
+        var received: Int { parts.count }
+        var complete: Bool { total > 0 && parts.count == total }
+        var blob: Data { (0..<total).reduce(Data()) { $0 + (parts[$1] ?? Data()) } }
+
+        /// False if the text isn't one of our frames.
+        mutating func add(_ text: String) -> Bool {
+            let p = text.split(separator: ":", maxSplits: 4).map(String.init)
+            guard p.count == 5, p[0] == "TSR1", let i = Int(p[2]), let n = Int(p[3]), n > 0, (0..<n).contains(i), let d = Data(base64Encoded: p[4]) else { return false }
+            if p[1] != session || n != total { session = p[1]; total = n; parts = [:] }
+            parts[i] = d
+            return true
         }
-        guard count > 0, parts.count == count else { throw Failure.badFrames }
-        let blob = (0..<count).reduce(Data()) { $0 + parts[$1]! }
+    }
+
+    static func vault(from frames: [String], code: String) throws -> Vault {
+        var a = Assembler()
+        guard frames.allSatisfy({ a.add($0) }), a.complete else { throw Failure.badFrames }
+        return try open(a.blob, code: code)
+    }
+
+    static func open(_ blob: Data, code: String) throws -> Vault {
         guard blob.count > 16 + 28 else { throw Failure.corrupt }
         let salt = blob.prefix(16)
         guard let packed = try? AES.GCM.open(AES.GCM.SealedBox(combined: blob.dropFirst(16)), using: key(code: code, salt: Data(salt)))
@@ -70,6 +88,15 @@ enum Sync {
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .millisecondsSince1970
         return try dec.decode(Vault.self, from: json)
+    }
+
+    /// The QR codes in a picture.
+    static func read(_ image: CGImage) -> [String] { read(VNImageRequestHandler(cgImage: image)) }
+    static func read(_ handler: VNImageRequestHandler) -> [String] {
+        let r = VNDetectBarcodesRequest()
+        r.symbologies = [.qr]
+        try? handler.perform([r])
+        return (r.results ?? []).compactMap(\.payloadStringValue)
     }
 
     static func qr(_ text: String) -> NSImage? {
@@ -105,87 +132,105 @@ enum Sync {
     }
 }
 
-// MARK: - Sync sheet: a looping QR on paper-white, the one-time code beside it
+// MARK: - Sync sheet
 
 import SwiftUI
 
 struct SyncSheet: View {
+    @State private var receiving: Bool
+    init(receiving: Bool = false) { _receiving = State(initialValue: receiving) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 28) {
+                Text("Sync with Phone").font(.ds(30, .bold)).accessibilityAddTraits(.isHeader)
+                Tabs(options: [(false, "Send to phone"), (true, "Get from phone")], pick: $receiving).frame(width: 380)
+            }
+            if receiving { ReceivePane() } else { SendPane() }
+        }
+        .foregroundStyle(DS.text)
+        .padding(.horizontal, 24).padding(.bottom, 24).padding(.top, 4)
+        .frame(width: 880, height: 580)
+    }
+}
+
+private struct SyncStep: View {
+    let n: Int, text: String
+    init(_ n: Int, _ text: String) { self.n = n; self.text = text }
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("\(n)").font(.ds(12, .bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(DS.blue, in: Circle())
+            Text(text).font(.ds(15))
+        }
+    }
+}
+
+// MARK: Mac → phone: a looping QR, the one-time code beside it
+
+private struct SendPane: View {
     @EnvironmentObject private var store: Store
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.closeSheet) private var close
     @State private var code = Sync.newCode()
     @State private var images: [NSImage] = []
     @State private var failed = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 26) {
-            Panel(tag: "1 · Scan this", pad: 18) {
+        HStack(alignment: .top, spacing: 20) {
+            Panel(title: "Scan This", tone: .raised) {
                 VStack(spacing: 12) {
                     TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
                         let i = images.isEmpty ? 0 : Int(ctx.date.timeIntervalSinceReferenceDate * 4) % images.count
-                        VStack(spacing: 10) {
+                        VStack(spacing: 12) {
                             ZStack {
-                                Rectangle().fill(.white)
-                                if let img = images.indices.contains(i) ? images[i] : nil {
-                                    Image(nsImage: img).interpolation(.none).resizable().scaledToFit().padding(16)
+                                RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.white)
+                                if images.indices.contains(i) {
+                                    Image(nsImage: images[i]).interpolation(.none).resizable().scaledToFit().padding(20)
                                 } else if failed {
-                                    Text("Couldn't prepare the codes").font(.display(18)).foregroundStyle(Ink.pink)
+                                    Text("Couldn't prepare the codes").font(.ds(15, .medium)).foregroundStyle(DS.ink)
                                 } else {
                                     ProgressView()
                                 }
                             }
                             .frame(width: 330, height: 330)
-                            .overlay(Rectangle().strokeBorder(Ink.ink, lineWidth: Ink.line))
                             if images.count > 1 {
                                 HStack(spacing: 4) {
                                     ForEach(images.indices, id: \.self) { k in
-                                        Rectangle().fill(k == i ? Ink.yellow : Ink.paper).frame(width: k == i ? 16 : 8, height: 8)
-                                            .overlay(Rectangle().strokeBorder(Ink.ink, lineWidth: 1.5))
+                                        Capsule(style: .circular).fill(k == i ? DS.blue : DS.muted.opacity(0.35)).frame(width: k == i ? 16 : 6, height: 6)
                                     }
                                 }
                             }
                         }
                     }
-                    Text(images.count > 1 ? "\(images.count) codes on a loop — keep the phone pointed until it finishes"
+                    Text(images.count > 1 ? "\(images.count) codes on a loop. Keep the phone pointed until it finishes."
                                           : "Point your phone's camera here")
-                        .font(.system(size: 12, weight: .medium)).opacity(0.7)
+                        .font(.ds(12)).foregroundStyle(DS.muted)
                 }
+                .frame(maxWidth: .infinity)
             }
             .frame(width: 380)
 
-            Panel(tag: "2 · Then type this code", pad: 22) {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("SYNC TO PHONE").font(.display(40))
-                    Text("Copies all \(store.count(.home)) items to Tessera on Android. Nothing goes over a network.")
-                        .font(.system(size: 13)).opacity(0.75).fixedSize(horizontal: false, vertical: true)
-                    step(1, "On your phone, open Tessera › Sync › Scan.")
-                    step(2, "Point it at the code until every part is collected.")
-                    step(3, "Type this one-time code on the phone:")
-                    Text(code.prefix(4) + " " + code.suffix(4))
-                        .font(.system(size: 38, weight: .bold, design: .monospaced)).tracking(4).foregroundStyle(Ink.yellow)
-                        .textSelection(.enabled)
-                        .padding(.horizontal, 20).padding(.vertical, 10)
-                        .background(Ink.ink)
-                    Bubble(text: "The QR alone can't be read without this code. A new code is made every time you open this.")
-                    Spacer(minLength: 0)
-                    HStack(spacing: 14) {
-                        Button("New code") { prepare(fresh: true) }.buttonStyle(.comic(Ink.paper, text: Ink.text))
-                        Spacer()
-                        Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.comic(Ink.yellow))
-                    }
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Your phone takes only what's new or changed later here. Nothing goes over a network, and your clipboard history stays on this Mac.")
+                    .font(.ds(14)).foregroundStyle(DS.muted).fixedSize(horizontal: false, vertical: true)
+                SyncStep(1, "On your phone, open Tessera › Sync › Get from Mac.")
+                SyncStep(2, "Point it at the code until every part is collected.")
+                SyncStep(3, "Type this one-time code on the phone:")
+                Text(code.prefix(4) + " " + code.suffix(4))
+                    .font(.system(size: 36, weight: .semibold, design: .monospaced)).tracking(3).foregroundStyle(DS.lime)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity).padding(.vertical, 14)
+                    .background(DS.card, in: Capsule(style: .circular))
+                Text("The QR codes can't be read without this code. A new one is made every time you open this.")
+                    .font(.ds(12)).foregroundStyle(DS.muted).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                HStack(spacing: 10) {
+                    Button { prepare(fresh: true) } label: { GhostPill(title: "New Code") }.frame(width: 130)
+                    Button { close() } label: { WidePill(title: "Done", tone: .blue) }.keyboardShortcut(.defaultAction)
                 }
+                .buttonStyle(PressStyle(lift: 1.01, down: 0.96))
             }
         }
-        .padding(26)
-        .frame(width: 900, height: 540)
-        .background(Halftone())
         .onAppear { prepare(fresh: false) }
-    }
-
-    private func step(_ n: Int, _ text: String) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            IconSquare(letter: "\(n)", fill: Ink.violet, size: 24)
-            Text(text).font(.system(size: 14, weight: .medium))
-        }
     }
 
     private func prepare(fresh: Bool) {
@@ -197,4 +242,186 @@ struct SyncSheet: View {
             DispatchQueue.main.async { images = imgs; failed = imgs.isEmpty }
         }
     }
+}
+
+// MARK: Phone → Mac: this Mac's camera reads the phone's screen
+
+private struct ReceivePane: View {
+    private enum Stage { case scan, code, working, done(Merged, sent: Int) }
+    @EnvironmentObject private var store: Store
+    @Environment(\.closeSheet) private var close
+    @State private var stage = Stage.scan
+    @State private var frames = Sync.Assembler()
+    @State private var code = ""
+    @State private var error: String?
+    @State private var camera = AVCaptureDevice.authorizationStatus(for: .video)
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 20) {
+            Panel(title: panelTitle, tone: .raised) {
+                VStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 24, style: .continuous).fill(DS.ink)
+                        picture
+                    }
+                    .frame(width: 330, height: 330).clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    Text(frames.total == 0 ? "Looking for the phone's code…" : "\(frames.received) of \(frames.total) parts")
+                        .font(.ds(14, .semibold)).monospacedDigit().foregroundStyle(DS.muted)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .frame(width: 380)
+
+            VStack(alignment: .leading, spacing: 16) { side; Spacer(minLength: 0); buttons }
+        }
+        .task {
+            if camera == .notDetermined, Bundle.main.bundleIdentifier != nil {   // not while drawing screenshots from the command line
+                _ = await AVCaptureDevice.requestAccess(for: .video); camera = AVCaptureDevice.authorizationStatus(for: .video) }
+        }
+        // back from System Settings
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in camera = AVCaptureDevice.authorizationStatus(for: .video) }
+    }
+
+    private var panelTitle: String { if case .scan = stage { "Show the Phone Here" } else { "All Parts In" } }
+
+    @ViewBuilder private var picture: some View {
+        if case .scan = stage {
+            if camera == .authorized, AVCaptureDevice.default(for: .video) != nil {
+                QRCamera { text in
+                    if case .scan = stage, frames.add(text), frames.complete { withAnimation(.ease(0.35)) { stage = .code }; typing = true }
+                }
+            } else if camera == .denied || camera == .restricted {
+                problem("Tessara can't use the camera. Allow it in System Settings.") {
+                    Button("Open Settings") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera")!) }.buttonStyle(.pill(.lime, height: 40))
+                }
+            } else if camera == .authorized {
+                problem("This Mac has no camera connected.") { EmptyView() }
+            } else { ProgressView().colorScheme(.dark) }
+        } else {
+            CircleIcon(symbol: "checkmark", tone: .lime, size: 110).pop().pulse(DS.lime, reach: 20)
+        }
+    }
+
+    private func problem(_ text: String, @ViewBuilder action: () -> some View) -> some View {
+        VStack(spacing: 14) { Text(text).font(.ds(15, .semibold)).foregroundStyle(.white).multilineTextAlignment(.center); action() }.padding(30)
+    }
+
+    @ViewBuilder private var side: some View {
+        switch stage {
+        case .scan:
+            Text("This Mac takes only what's new or changed later on your phone. Nothing here is deleted, and nothing goes over a network.")
+                .font(.ds(14)).foregroundStyle(DS.muted).fixedSize(horizontal: false, vertical: true)
+            SyncStep(1, "On your phone, open Tessera › Sync › Send to Mac.")
+            SyncStep(2, "Hold its screen up to this Mac's camera.")
+            SyncStep(3, "Keep it still until every part is in.")
+        case .code, .working:
+            Text("Now type the 8-character code shown on your phone.").font(.ds(16)).fixedSize(horizontal: false, vertical: true)
+            TextField("", text: $code, prompt: Text("ABCD2345"))
+                .textFieldStyle(.plain).font(.system(size: 34, weight: .semibold, design: .monospaced)).tracking(4).multilineTextAlignment(.center)
+                .focused($typing).onSubmit(open).accessibilityLabel("Code from your phone")
+                .onChange(of: code) { error = nil }   // kept as typed: rewriting it would fight fast typing
+                .padding(.vertical, 14).background(DS.raised, in: Capsule(style: .circular))
+                .overlay { Capsule(style: .circular).strokeBorder(DS.blue, lineWidth: 2) }
+            if let error { Text(error).font(.ds(14, .semibold)).foregroundStyle(DS.danger).fixedSize(horizontal: false, vertical: true) }
+        case .done(let m, let sent):
+            Text(m.added + m.updated == 0 ? "Already up to date" : "This Mac is up to date").font(.ds(26, .bold))
+            VStack(spacing: 10) {
+                row("New items added", m.added); row("Items updated", m.updated); row("Nothing newer", sent - m.added - m.updated)
+                row("In your vault now", store.count(.home))
+            }
+        }
+    }
+
+    private func row(_ title: String, _ n: Int) -> some View {
+        HStack { Text(title).font(.ds(15)); Spacer(); Text("\(n)").font(.ds(20, .bold)).monospacedDigit() }
+            .padding(.horizontal, 20).frame(height: 50).background(DS.raised, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Group {
+            switch stage {
+            case .scan: Button { close() } label: { GhostPill(title: "Cancel") }
+            case .code, .working:
+                Button(action: open) { WidePill(title: isWorking ? "Opening…" : "Unlock and Add", tone: .blue) }
+                    .keyboardShortcut(.defaultAction).disabled(Sync.normalize(code).count != 8 || isWorking)
+            case .done: Button { close() } label: { WidePill(title: "Done", tone: .blue) }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .buttonStyle(PressStyle(lift: 1.01, down: 0.96))
+    }
+
+    private var isWorking: Bool { if case .working = stage { true } else { false } }
+
+    private func open() {
+        guard case .code = stage, Sync.normalize(code).count == 8 else { return }
+        stage = .working; error = nil
+        let blob = frames.blob, code = code
+        DispatchQueue.global(qos: .userInitiated).async {   // PBKDF2 takes a moment
+            let result = Result { try Sync.open(blob, code: code) }
+            DispatchQueue.main.async {
+                switch result {
+                case .success(let v):
+                    if let m = store.merge(v) { withAnimation(.ease(0.35)) { stage = .done(m, sent: v.notes.count + v.cards.count + v.logins.count + v.otps.count) } }
+                    else { error = "This Mac's own vault couldn't be opened, so nothing was added."; stage = .code }
+                case .failure(let e):
+                    if case Sync.Failure.wrongCode = e { error = "That code doesn't match. Check it on your phone." }
+                    else { error = "Couldn't read the data. Start sending again on your phone." }
+                    stage = .code; typing = true
+                }
+            }
+        }
+    }
+}
+
+/// Live camera picture that reports every QR code it sees. Frames are read on this Mac and never kept.
+private struct QRCamera: NSViewRepresentable {
+    let onText: (String) -> Void
+
+    final class Reader: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+        let session = AVCaptureSession()
+        let queue = DispatchQueue(label: "tessera.qr")
+        var onText: (String) -> Void = { _ in }
+
+        func start() {
+            queue.async { [self] in
+                guard configure() else { return }
+                session.startRunning()
+            }
+        }
+        /// Connects the camera without turning it on.
+        func configure() -> Bool {
+            guard let device = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: device) else { return false }
+            session.beginConfiguration()
+            defer { session.commitConfiguration() }
+            guard session.canAddInput(input) else { return false }
+            session.addInput(input)
+            // only once the camera is in: a 720p camera can't join a session already set to 1080p, and trying crashes the app
+            session.sessionPreset = session.canSetSessionPreset(.hd1920x1080) ? .hd1920x1080 : .high
+            let out = AVCaptureVideoDataOutput()
+            out.alwaysDiscardsLateVideoFrames = true
+            out.setSampleBufferDelegate(self, queue: queue)
+            guard session.canAddOutput(out) else { return false }
+            session.addOutput(out)
+            return true
+        }
+        func stop() { queue.async { [session] in session.stopRunning() } }
+
+        func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
+            guard let image = CMSampleBufferGetImageBuffer(sample) else { return }
+            let texts = Sync.read(VNImageRequestHandler(cvPixelBuffer: image))
+            if !texts.isEmpty { DispatchQueue.main.async { [self] in texts.forEach(onText) } }
+        }
+    }
+
+    func makeCoordinator() -> Reader { Reader() }
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView(), layer = AVCaptureVideoPreviewLayer(session: context.coordinator.session)
+        layer.videoGravity = .resizeAspectFill
+        v.layer = layer; v.wantsLayer = true
+        context.coordinator.start()
+        return v
+    }
+    func updateNSView(_ v: NSView, context: Context) { context.coordinator.onText = onText }
+    static func dismantleNSView(_ v: NSView, coordinator: Reader) { coordinator.stop() }
 }

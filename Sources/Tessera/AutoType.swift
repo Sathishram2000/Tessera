@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import Carbon.HIToolbox
 
-// MARK: - Auto-type: press ⌥⌘\ in any app, pick a login, Tessera types username ⇥ password.
+// MARK: - Auto-type: press ⌥⌘\ in any app, pick a login, the app types username ⇥ password.
 // Nothing touches the clipboard. Typing into other apps needs Accessibility permission.
 
 final class AutoType: ObservableObject {
@@ -13,29 +13,12 @@ final class AutoType: ObservableObject {
     private weak var store: Store?
     private var panel: PickerPanel?
     private var keyMonitor: Any?
-    private var hotKey: EventHotKeyRef?
-    private var saveKey: EventHotKeyRef?
 
-    /// Registers the global shortcut once. Carbon hot keys need no special permission.
     func start(_ store: Store) {
         self.store = store
         QuickSave.shared.store = store
-        guard hotKey == nil else { return }
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
-            var hk = EventHotKeyID()
-            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
-                              nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
-            DispatchQueue.main.async { hk.id == 2 ? QuickSave.shared.toggle() : AutoType.shared.toggle() }
-            return noErr
-        }, 1, &spec, nil, nil)
-        // ⌥⌘\ fills a login, ⌥⌘S saves the one on screen.
-        RegisterEventHotKey(UInt32(kVK_ANSI_Backslash), UInt32(cmdKey | optionKey),
-                            EventHotKeyID(signature: OSType(0x5453_5241), id: 1),
-                            GetApplicationEventTarget(), 0, &hotKey)
-        RegisterEventHotKey(UInt32(kVK_ANSI_S), UInt32(cmdKey | optionKey),
-                            EventHotKeyID(signature: OSType(0x5453_5241), id: 2),
-                            GetApplicationEventTarget(), 0, &saveKey)
+        HotKeys.register(.fillLogin, key: kVK_ANSI_Backslash, modifiers: cmdKey | optionKey) { AutoType.shared.toggle() }
+        HotKeys.register(.saveLogin, key: kVK_ANSI_S, modifiers: cmdKey | optionKey) { QuickSave.shared.toggle() }
     }
 
     var results: [Login] {
@@ -44,6 +27,9 @@ final class AutoType: ObservableObject {
         return q.isEmpty ? all : all.filter { "\($0.site) \($0.username)".localizedCaseInsensitiveContains(q) }
     }
 
+    /// Fills the picker for screenshots without registering shortcuts.
+    func preview(_ store: Store) { self.store = store }
+
     // MARK: Picker
 
     func toggle() { panel == nil ? show() : close() }
@@ -51,7 +37,7 @@ final class AutoType: ObservableObject {
     private func show() {
         let locked = MainActor.assumeIsolated { () -> Bool in   // locked: bring the app up to unlock first
             guard !AppLock.shared.open else { return false }
-            NSApp.activate(); AppLock.shared.unlock(); return true
+            AppDelegate.showMainWindow(); AppLock.shared.unlock(); return true
         }
         if locked { return }
         guard let store, store.unlocked else { NSSound.beep(); return }
@@ -59,7 +45,7 @@ final class AutoType: ObservableObject {
         // A non-activating panel takes keyboard focus while the app you were typing in stays active.
         let p = PickerPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 420),
                             styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
-        // Borderless: no system frame, so the window takes the exact rounded shape of the glass.
+        // Borderless: no system frame, so the window takes the exact rounded shape of its content.
         p.isMovableByWindowBackground = true
         p.level = .floating
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -72,7 +58,7 @@ final class AutoType: ObservableObject {
         p.onResign = { [weak self] in self?.close() }
         p.center()
         p.makeKeyAndOrderFront(nil)
-        DispatchQueue.main.async { p.invalidateShadow() }   // shadow follows the rounded glass once drawn
+        DispatchQueue.main.async { p.invalidateShadow() }   // shadow follows the rounded shape once drawn
         panel = p
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
@@ -103,10 +89,8 @@ final class AutoType: ObservableObject {
 
     func fill(_ login: Login, submit: Bool) {
         close()
-        // Ask for Accessibility the first time; macOS shows its own prompt.
-        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        guard AXIsProcessTrustedWithOptions(opts) else {
-            store?.flash("Allow Tessera in Privacy & Security › Accessibility, then press ⌥⌘\\ again")
+        guard Paster.requestAccess() else {
+            store?.flash("Allow \(appName) in Privacy & Security › Accessibility, then press ⌥⌘\\ again")
             return
         }
         DispatchQueue.global(qos: .userInitiated).async {
@@ -160,63 +144,55 @@ final class PickerPanel: NSPanel {
     override func resignKey() { super.resignKey(); onResign?() }
 }
 
-/// Comic picker: search, ↑↓ to choose, Return fills, ⌘Return fills and signs in.
+/// Search, ↑↓ to choose, Return fills, ⌘Return fills and signs in.
 struct PickerView: View {
     @EnvironmentObject private var auto: AutoType
     @FocusState private var focused: Bool
 
     var body: some View {
         let results = auto.results
-        VStack(alignment: .leading, spacing: 0) {
-            Tag(text: "Fill a login", color: Ink.teal)
-            HStack(spacing: 12) {
-                Image(systemName: "key.fill").font(.system(size: 18, weight: .bold))
-                TextField("", text: $auto.query, prompt: Text("Type a site…"))
-                    .textFieldStyle(.plain).font(.display(26)).focused($focused)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                CircleIcon(symbol: "key.fill", tone: .blue, size: 46)
+                SearchField(prompt: "Fill a login… type a site", text: $auto.query).focused($focused)
                     .onChange(of: auto.query) { auto.index = 0 }
             }
-            .padding(.horizontal, 20).frame(height: 58)
-            Rectangle().fill(Ink.ink).frame(height: Ink.line)
-
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 6) {
                         ForEach(Array(results.enumerated()), id: \.element.id) { i, l in
-                            RowBox(selected: i == auto.index) {
-                                IconSquare(letter: l.site.isEmpty ? "?" : l.site, fill: Ink.teal, size: 30)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(l.site).font(.system(size: 14, weight: .bold)).lineLimit(1)
-                                    Text(l.username.isEmpty ? "No username" : l.username).font(.system(size: 12)).opacity(0.65).lineLimit(1)
+                            Button { auto.fill(l, submit: false) } label: {
+                                PillRow(title: l.site, subtitle: l.username.isEmpty ? "No username" : l.username, selected: i == auto.index, height: 60) {
+                                    LetterBadge(text: l.site)
+                                } trailing: {
+                                    if i == auto.index { Chip(text: "↩ Fill", tone: .lime) }
                                 }
-                                Spacer()
-                                if i == auto.index { Text("⏎ FILL").font(.display(13)) }
                             }
-                            .onTapGesture { auto.fill(l, submit: false) }
+                            .buttonStyle(PressStyle(lift: 1.01))
+                            .zIndex(i == auto.index ? 1 : 0)
                             .id(i)
                         }
                     }
-                    .padding(14)
+                    .padding(.vertical, 12).padding(.horizontal, 4)
                 }
-                .onChange(of: auto.index) { withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(auto.index) } }
+                .onChange(of: auto.index) { withAnimation(.ease(0.35)) { proxy.scrollTo(auto.index) } }
                 .overlay {
-                    if results.isEmpty { Text(auto.query.isEmpty ? "NO LOGINS SAVED YET" : "NO MATCHES").font(.display(18)).opacity(0.6) }
+                    if results.isEmpty {
+                        Text(auto.query.isEmpty ? "No logins saved yet" : "No matches").font(.ds(16, .medium)).foregroundStyle(DS.muted)
+                    }
                 }
             }
-
-            Rectangle().fill(Ink.ink).frame(height: Ink.line)
             HStack(spacing: 16) {
-                Text("Types username ⇥ password — nothing is copied")
+                Text("Types username ⇥ password. Nothing is copied.")
                 Spacer()
-                Text("⌘⏎ fill & sign in")
+                Text("⌘↩ fill & sign in")
                 Text("esc")
             }
-            .font(.system(size: 11, weight: .medium)).opacity(0.7)
-            .padding(.horizontal, 18).frame(height: 34)
+            .font(.ds(11)).foregroundStyle(DS.muted)
         }
-        .foregroundStyle(Ink.text)
-        .frame(width: 548, height: 408)
-        .comicBox(Ink.paper)
-        .padding(.trailing, 6).padding(.bottom, 6)   // room for the hard shadow inside the borderless window
+        .padding(20)
+        .frame(width: 560, height: 420)
+        .floatingWindow()
         .scrollIndicators(.never)
         .onAppear { focused = true }
     }

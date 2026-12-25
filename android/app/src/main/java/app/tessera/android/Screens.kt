@@ -1,579 +1,355 @@
 package app.tessera.android
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.Wallet
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import kotlinx.coroutines.launch
 
-// MARK: Shell — halftone page, the current screen, a comic tab strip at the bottom, sheets on top
+/** Weak or reused keys. */
+val Vault.issues: List<Login> get() { val reused = reusedIds; return logins.filter { Strength.isWeak(it.password) || it.id in reused } }
+
+// MARK: Shell — a stack of full pages that slide over each other, with sheets and dialogs on top
 
 @Composable
 fun Root() {
     val app = LocalApp.current
     LaunchedEffect(Unit) { while (true) { app.now = System.currentTimeMillis(); delay(1000) } }
-    LaunchedEffect(app.toast) { if (app.toast != null) { delay(1800); app.toast = null } }
-    BackHandler(app.sheet != null || app.syncing || app.openId != null || app.route != Route.Home) {
-        when {
-            app.sheet != null -> app.sheet = null
-            app.syncing -> app.syncing = false
-            app.openId != null -> app.openId = null
-            else -> app.go(Route.Home)
-        }
+    LaunchedEffect(app.toast) { if (app.toast != null) { delay(2200); app.toast = null } }
+    BackHandler(app.confirm != null || app.sheet != null || app.stack.size > 1) {
+        when { app.confirm != null -> app.confirm = null; app.sheet != null -> app.sheet = null; else -> app.back() }
     }
-    Box(Modifier.fillMaxSize()) {
-        HalftoneBackground()
-        AnimatedContent(Triple(app.route, app.openId, app.syncing),
-            transitionSpec = { (fadeIn(tween(180)) + scaleIn(initialScale = 0.96f)) togetherWith fadeOut(tween(120)) }, label = "screen") { (route, open, syncing) ->
-            Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                when {
-                    syncing -> SyncScreen()
-                    open != null -> DetailScreen(route, open)
-                    route == Route.Home -> HomeScreen()
-                    else -> SectionScreen(route)
+    val covered by animateFloatAsState(if (app.sheet != null || app.confirm != null) 1f else 0f, tween(250), label = "cover")
+    val saved = rememberSaveableStateHolder()
+    Box(Modifier.fillMaxSize().background(DS.page)) {
+        AnimatedContent(app.stack.last(), Modifier.fillMaxSize().then(if (covered > 0f) Modifier.blur(4.dp * covered) else Modifier), label = "page", contentKey = { it.id }, transitionSpec = {
+            // the deeper page always lies on top and travels the full width; the one beneath shifts 30% and dims
+            if (app.forward) ContentTransform(slideInHorizontally(eased(500)) { it }, slideOutHorizontally(eased(500)) { -it * 3 / 10 } + fadeOut(eased(500), 0.4f), app.stack.size.toFloat(), null)
+            else ContentTransform(slideInHorizontally(eased(500)) { -it * 3 / 10 } + fadeIn(eased(500), 0.4f), slideOutHorizontally(eased(500)) { it }, app.stack.size.toFloat(), null)
+        }) { entry ->
+            saved.SaveableStateProvider(entry.id) {
+                Box(Modifier.fillMaxSize().background(DS.page)) {
+                    when (val p = entry.page) {
+                        Page.Home -> HomeScreen()
+                        is Page.Items -> ItemsScreen(p)
+                        is Page.Detail -> DarkScreen { DetailScreen(p) }
+                        Page.Health -> HealthScreen()
+                        Page.Sync -> SyncScreen()
+                    }
+                    // scrolled content fades out behind the clock
+                    if (entry.page !is Page.Detail) Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
+                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(0.7f to DS.page, 1f to DS.page.copy(alpha = 0f))))
                 }
             }
         }
-        if (!app.syncing && app.openId == null) TabStrip(Modifier.align(Alignment.BottomCenter))
 
-        val last = remember { mutableStateOf<Sheet?>(null) }
-        app.sheet?.let { last.value = it }
-        AnimatedVisibility(app.sheet != null, enter = fadeIn(), exit = fadeOut()) {
-            Box(Modifier.fillMaxSize().background(Comic.ink.copy(alpha = 0.55f)).clickable(remember { MutableInteractionSource() }, null) { app.sheet = null })
-        }
-        AnimatedVisibility(app.sheet != null, Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(spring(dampingRatio = 0.8f, stiffness = 420f)) { it }, exit = slideOutVertically(tween(200)) { it }) {
-            when (val s = last.value) {
-                is Sheet.CardEdit -> androidx.compose.runtime.key(s.card.id) { CardForm(s.card) }
-                is Sheet.LoginEdit -> androidx.compose.runtime.key(s.login.id) { LoginForm(s.login) }
+        Scrim(app.sheet != null) { app.sheet = null }
+        val sheet = remember { mutableStateOf<Sheet?>(null) }
+        app.sheet?.let { sheet.value = it }
+        AnimatedVisibility(app.sheet != null, Modifier.align(Alignment.BottomCenter), enter = slideInVertically(eased(500)) { it }, exit = slideOutVertically(eased(400)) { it }) {
+            when (val s = sheet.value) {
+                is Sheet.CardEdit -> key(s.card.id) { CardForm(s.card) }
+                is Sheet.LoginEdit -> key(s.login.id) { LoginForm(s.login) }
+                is Sheet.Filter -> FilterSheet(s)
                 Sheet.Code -> CodeForm()
+                Sheet.Add -> AddSheet()
                 null -> {}
             }
         }
-        AnimatedVisibility(app.toast != null, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 100.dp),
-            enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
-            Text((app.toast ?: "").uppercase(), Modifier.comic(Comic.yellow, 3.dp).padding(horizontal = 16.dp, vertical = 10.dp),
-                fontFamily = Display, fontSize = 16.sp, color = Comic.ink)
+
+        Scrim(app.confirm != null) { app.confirm = null }
+        val confirm = remember { mutableStateOf<Confirm?>(null) }
+        app.confirm?.let { confirm.value = it }
+        AnimatedVisibility(app.confirm != null, Modifier.align(Alignment.Center), enter = scaleIn(springy(380f, 28f), 0.85f) + slideInVertically(springy(380f, 28f)) { it / 10 } + fadeIn(), exit = scaleOut(targetScale = 0.9f) + fadeOut()) {
+            confirm.value?.let { ConfirmDialog(it) }
+        }
+
+        val message = remember { mutableStateOf("") }   // stays readable while it slides away
+        app.toast?.let { message.value = it }
+        AnimatedVisibility(app.toast != null, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp, start = 22.dp, end = 22.dp),
+            enter = slideInVertically(springy(380f, 28f)) { -it } + fadeIn(), exit = slideOutVertically(eased(300)) { -it } + fadeOut()) {
+            Row(Modifier.fillMaxWidth().shadow(16.dp, RoundedCornerShape(24.dp)).background(Color(0xFF1F2A00), RoundedCornerShape(24.dp)).border(1.dp, Color(0xFF4A5D00), RoundedCornerShape(24.dp)).padding(8.dp),
+                Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                CircleIcon(Ico.check, DS.lime, DS.ink, 40.dp, 22.dp)
+                T(message.value, 15, 700, Modifier.weight(1f), DS.lime)
+            }
         }
     }
 }
 
-/** Five comic blocks; the current one is filled with its colour. The + block adds to the current section. */
 @Composable
-fun TabStrip(modifier: Modifier = Modifier) {
+private fun Scrim(on: Boolean, onTap: () -> Unit) = AnimatedVisibility(on, enter = fadeIn(), exit = fadeOut()) {
+    Box(Modifier.fillMaxSize().background(Color(0x8C0A0A0E)).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = onTap))
+}
+
+@Composable
+private fun ConfirmDialog(c: Confirm) {
     val app = LocalApp.current
-    val dark = LocalDark.current
-    var menu by remember { mutableStateOf(false) }
-    Row(modifier.fillMaxWidth().background(Comic.bg(dark)).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        Route.entries.forEach { r ->
-            val sel = app.route == r
-            Pressable({ app.go(r) }, if (sel) r.tint else Comic.paper(dark), Modifier.weight(1f).height(56.dp), drop = if (sel) 4.dp else 3.dp) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(r.icon, r.title, tint = if (sel) Comic.on(r.tint) else LocalContentColor(), modifier = Modifier.size(20.dp))
-                    Text(r.label, fontFamily = Display, fontSize = 11.sp, color = if (sel) Comic.on(r.tint) else LocalContentColor(), maxLines = 1)
-                }
-            }
-        }
-        Box {
-            Pressable({
-                when (app.route) {
-                    Route.Home -> menu = true
-                    Route.Notes -> app.newNote()
-                    Route.Cards -> app.sheet = Sheet.CardEdit(Card(style = app.store.vault.cards.size))
-                    Route.Passwords -> app.sheet = Sheet.LoginEdit(Login())
-                    Route.Codes -> app.sheet = Sheet.Code
-                }
-            }, Comic.yellow, Modifier.size(56.dp)) { Icon(Icons.Filled.Add, "Add", tint = Comic.ink, modifier = Modifier.size(30.dp)) }
-            DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text("NEW NOTE", fontFamily = Display) }, { menu = false; app.newNote() })
-                DropdownMenuItem({ Text("ADD CARD", fontFamily = Display) }, { menu = false; app.sheet = Sheet.CardEdit(Card(style = app.store.vault.cards.size)) })
-                DropdownMenuItem({ Text("ADD KEY", fontFamily = Display) }, { menu = false; app.sheet = Sheet.LoginEdit(Login()) })
-                DropdownMenuItem({ Text("ADD CODE", fontFamily = Display) }, { menu = false; app.sheet = Sheet.Code })
-            }
+    Column(Modifier.padding(24.dp).widthIn(max = 340.dp).fillMaxWidth().background(DS.sheet, RoundedCornerShape(30.dp)).clickable(remember { MutableInteractionSource() }, null) {}
+        .padding(start = 22.dp, end = 22.dp, top = 26.dp, bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        CircleIcon(Ico.trash, Color(0xFFFFE3EA), DS.pink, 60.dp, 26.dp)
+        T(c.title, 20, 700, Modifier.padding(top = 14.dp), lines = 2, align = TextAlign.Center)
+        T(c.message, 15, 500, Modifier.padding(top = 6.dp), DS.muted, 4, TextAlign.Center)
+        Row(Modifier.padding(top = 22.dp), Arrangement.spacedBy(10.dp)) {
+            GhostButton("Cancel", Modifier.weight(1f)) { app.confirm = null }
+            SolidButton("Delete", DS.red, Modifier.weight(1f)) { app.confirm = null; c.onConfirm() }
         }
     }
 }
 
-/** Panels drop in one after another. */
-fun Modifier.arrive(index: Int) = composed {
-    val p = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { delay(index * 60L); p.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessLow)) }
-    graphicsLayer { alpha = p.value.coerceIn(0f, 1f); translationY = (1f - p.value) * 36f * density; rotationZ = (1f - p.value) * -2f }
-}
-
-private val pagePadding = PaddingValues(start = 16.dp, end = 20.dp, top = 8.dp, bottom = 110.dp)
-
-// MARK: Home — search, hero, the four sections as a 2×2 comic grid, then what needs attention
+// MARK: Home
 
 @Composable
 fun HomeScreen() {
     val app = LocalApp.current
     val v = app.store.vault
-    val reused = v.reusedIds
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pagePadding), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Logo()
-            Spacer(Modifier.weight(1f))
-            IconBlock(Icons.Filled.QrCodeScanner, "Sync from Mac", Comic.yellow) { app.syncing = true }
+    val issues = v.issues
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 32.dp)) {
+        TopBar(left = { IconButton(Ico.dots, "Vault health", dot = issues.isNotEmpty()) { app.go(Page.Health) } }) {
+            IconButton(Ico.search, "Search everything") { app.go(Page.Items(null, search = true)) }
+            IconButton(Ico.scan, "Sync with Mac") { app.go(Page.Sync) }
         }
-        SearchBox(app.query, { app.query = it }, "Search everything", Comic.pink)
-        app.store.loadError?.let { Bubble(it, fill = Comic.pink) }
+        app.store.loadError?.let { Notice(it, DS.red, Color.White, Modifier.padding(bottom = 14.dp)) }
 
-        if (app.query.isNotBlank()) { SearchResults(app.query.trim()); return@Column }
+        BalanceCard("Items in your vault", v.count, if (issues.isEmpty()) "AES-256 · offline · this phone only" else "${issues.size} key${if (issues.size == 1) "" else "s"} to fix · offline") { app.go(Page.Items(null)) }
 
-        // hero
-        Box(Modifier.fillMaxWidth().height(128.dp).arrive(0).comic(Comic.pink)) {
-            Sunburst(Modifier.fillMaxSize())
-            Row(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedDisplay("${v.count}", 72.sp, Comic.yellow)
-                Spacer(Modifier.width(14.dp))
-                Column {
-                    Text("SEALED IN\nYOUR VAULT", fontFamily = Display, fontSize = 24.sp, lineHeight = 24.sp, color = Color.White,
-                        style = TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Comic.ink, androidx.compose.ui.geometry.Offset(4f, 4f))))
-                    Spacer(Modifier.height(4.dp))
-                    Text("AES-256 · offline · this phone only", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        SectionTitle("Vault", Modifier.enter(200))
+        Row(Modifier.height(IntrinsicSize.Max), Arrangement.spacedBy(12.dp)) {
+            ActionCard(true, Ico.plus, "Create", "New Item", "Note, card, key or code", "Create", Modifier.weight(1f).enter(300, 700, 30.dp)) { app.sheet = Sheet.Add }
+            ActionCard(false, Ico.shield, "View All", "${v.count} Items", if (issues.isEmpty()) "Every key is safe" else "${issues.size} need fixing", "View All", Modifier.weight(1f).enter(420, 700, 30.dp)) { app.go(Page.Items(null)) }
+        }
+
+        SectionTitle("Sections", Modifier.reveal())
+        Row(Modifier.reveal(50).fillMaxWidth().clip(RoundedCornerShape(38.dp)).background(DS.black).padding(horizontal = 6.dp, vertical = 10.dp)) {
+            Route.entries.forEachIndexed { i, r ->
+                Column(Modifier.weight(1f).pop(100 + i * 80).press(0.9f) { app.go(Page.Items(r)) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    val fill = listOf(DS.blue, Color.White, DS.lime, DS.control)[i]
+                    CircleIcon(r.icon, fill, if (i % 3 == 0) Color.White else DS.ink, 62.dp, 26.dp)
+                    T(r.title, 14, 600, Modifier.padding(top = 8.dp), Color.White)
+                    T("${r.count(v)}", 13, 500, color = DS.dim)
                 }
             }
         }
 
-        // the four sections
-        val issues = v.logins.filter { Strength.isWeak(it.password) || it.id in reused }
-        val latest = v.notes.maxByOrNull { it.updated }
-        val firstCode = v.otps.firstOrNull()?.let { TOTP.code(it.secret, app.now, it.digits, it.period) }
-        Row(Modifier.arrive(1), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            SectionTile(Route.Notes, v.notes.size, latest?.title?.ifEmpty { "Untitled" } ?: "Start writing", Modifier.weight(1f))
-            SectionTile(Route.Cards, v.cards.size, v.cards.firstOrNull()?.let { "${it.brand} •• ${it.last4}" } ?: "Add a card", Modifier.weight(1f))
-        }
-        Row(Modifier.arrive(2), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            SectionTile(Route.Passwords, v.logins.size, if (v.logins.isEmpty()) "Add a key" else if (issues.isEmpty()) "All safe" else "${issues.size} to fix", Modifier.weight(1f))
-            SectionTile(Route.Codes, v.otps.size, firstCode?.let(::spaced) ?: "Add a code", Modifier.weight(1f), mono = firstCode != null)
-        }
-
-        // live codes
         if (v.otps.isNotEmpty()) {
-            Tag("Live codes · tap to copy", Comic.yellow, Modifier.arrive(3))
-            v.otps.take(2).forEachIndexed { i, a ->
-                CodeTicket(a, app.now, { TOTP.code(a.secret, app.now, a.digits, a.period)?.let { app.copy(it, "${a.issuer} code") } },
-                    Modifier.arrive(4 + i), highlight = i == 0)
-            }
-        }
-
-        // to fix
-        if (issues.isNotEmpty()) {
-            Tag("To fix", Comic.pink, Modifier.arrive(6))
-            issues.take(3).forEach { l -> KeyTagRow(l, l.id in reused, { app.go(Route.Passwords, l.id) }, Modifier.arrive(7)) }
-        }
-
-        // latest note
-        if (latest != null) {
-            Tag("Latest note", Comic.yellow, Modifier.arrive(8))
-            NoteSlip(latest, 0, { app.go(Route.Notes, latest.id) }, Modifier.arrive(9))
-        }
-
-        // vault power
-        Panel(Modifier.fillMaxWidth().arrive(10), Comic.teal, "Vault power", Comic.yellow) {
-            val strength = if (v.logins.isEmpty()) 0f else v.logins.sumOf { Strength.score(it.password) } / (4f * v.logins.size)
-            val covered = if (v.logins.isEmpty()) 0f else v.logins.count { l -> v.otps.any { o -> o.issuer.isNotBlank() && l.site.contains(o.issuer, true) } }.toFloat() / v.logins.size
-            PowerBar("Password strength ${(strength * 100).toInt()}%", strength, Comic.yellow)
-            PowerBar("2FA coverage ${(covered * 100).toInt()}%", covered, Comic.pink)
-        }
-    }
-}
-
-/** One section on the Home grid: its colour, icon, count and a live one-liner. */
-@Composable
-private fun SectionTile(r: Route, count: Int, line: String, modifier: Modifier, mono: Boolean = false) {
-    val app = LocalApp.current
-    val ink = Comic.on(r.tint)
-    Pressable({ app.go(r) }, r.tint, modifier.height(140.dp)) {
-        Column(Modifier.fillMaxSize().padding(14.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(36.dp).background(Comic.ink, Comic.shape), contentAlignment = Alignment.Center) {
-                    Icon(r.icon, null, tint = r.tint, modifier = Modifier.size(20.dp))
+            SectionTitle("Live Codes", Modifier.reveal(), if (v.otps.size > 3) "See All Codes" else "Tap to copy", if (v.otps.size > 3) ({ app.go(Page.Items(Route.Codes)) }) else null)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                v.otps.take(3).forEachIndexed { i, a ->
+                    val left = TOTP.secondsLeft(a.period, app.now); val code = TOTP.code(a.secret, app.now, a.digits, a.period)
+                    SmallRow(i, a.issuer.ifEmpty { "Account" }, a.account, { code?.let { app.copy(it, "${a.issuer} code") } }, Modifier.reveal(i * 60), letter = a.issuer) {
+                        T(code?.let(::spaced) ?: "––– –––", 19, 700)
+                        Box(Modifier.size(34.dp), Alignment.Center) { TimerRing(left, a.period, color = DS.blue); T("$left", 12, 700) }
+                    }
                 }
-                Spacer(Modifier.weight(1f))
-                OutlinedDisplay("$count", 34.sp, Color.White)
             }
-            Spacer(Modifier.weight(1f))
-            Text(r.label, fontFamily = Display, fontSize = 24.sp, color = ink)
-            Text(line, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ink.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default)
+        }
+
+        val recent = (v.notes.map { it.updated to it } + v.logins.map { it.updated to it }).sortedByDescending { it.first }.take(4).map { it.second }
+        if (recent.isNotEmpty()) {
+            SectionTitle("Recent", Modifier.reveal(), "See All") { app.go(Page.Items(null)) }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                recent.forEachIndexed { i, it ->
+                    when (it) {
+                        is Note -> SmallRow(i, it.title.ifEmpty { "Untitled" }, it.preview, { app.go(Page.Detail(Route.Notes, it.id)) }, Modifier.reveal(i * 60), Ico.note) { T(relativeDay(it.updated), 13, 500, color = DS.muted) }
+                        is Login -> SmallRow(i, it.site, it.username.ifEmpty { "No username" }, { app.go(Page.Detail(Route.Passwords, it.id)) }, Modifier.reveal(i * 60), Ico.key) { T(relativeDay(it.updated), 13, 500, color = DS.muted) }
+                    }
+                }
+            }
         }
     }
 }
 
-/** Search across every section, results shown as the same objects as the lists. */
+val Note.preview get() = body.lines().filter { it.isNotBlank() }.take(2).joinToString(" · ").ifEmpty { "A blank page" }
+val Note.words get() = body.split(Regex("\\s+")).count { it.isNotEmpty() }
+
+/** Black silk card with a blue arrow in its notched corner. */
 @Composable
-private fun SearchResults(q: String) {
+private fun BalanceCard(caption: String, count: Int, detail: String, onOpen: () -> Unit) {
+    Box(Modifier.enter(100, 700, from = 0.94f).fillMaxWidth().heightIn(min = 140.dp)) {
+        On(Color.White) {
+            Column(Modifier.fillMaxWidth().heightIn(min = 140.dp).clip(RoundedCornerShape(26.dp)).silk(if (LocalDark.current) Color(0xFF262626) else Color(0xFF0D0D0D)).padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 20.dp)) {
+                T(caption, 16, 500, Modifier.padding(end = 60.dp), Color(0xFFC9C9C9))
+                CountUp(count, 38, modifier = Modifier.padding(top = 8.dp)) { "$it item${if (it == 1) "" else "s"}" }
+                T(detail, 14, 500, Modifier.padding(top = 2.dp), DS.dim)
+            }
+        }
+        Box(Modifier.align(Alignment.TopEnd).size(72.dp).background(DS.page, RoundedCornerShape(bottomStart = 26.dp)), Alignment.TopEnd) {
+            Box(Modifier.press(0.88f, onClick = onOpen).size(60.dp).shadow(10.dp, CircleShape, ambientColor = DS.blue, spotColor = DS.blue).background(DS.blue, CircleShape), Alignment.Center) {
+                Icon(Ico.arrowUpRight, "Open all items", Modifier.size(23.dp), tint = Color.White)
+            }
+        }
+    }
+}
+
+/** One of the two big cards under "Vault". */
+@Composable
+private fun ActionCard(blue: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector, small: String, big: String, sub: String, button: String, modifier: Modifier, onClick: () -> Unit) {
+    On(if (blue) Color.White else DS.text) {
+        Box(modifier.press(0.97f, onClick = onClick).fillMaxHeight().background(if (blue) DS.blue else DS.grey, RoundedCornerShape(26.dp)).padding(horizontal = 16.dp, vertical = 18.dp)) {
+            Column {
+                CircleIcon(icon, if (blue) Color.White else DS.ink, if (blue) DS.ink else Color.White, 46.dp, 23.dp)
+                T(small, 15, 500, Modifier.padding(top = 14.dp).alpha(0.85f))
+                T(big, 24, 600, Modifier.padding(top = 2.dp, bottom = 6.dp))
+                T(sub, 13, 400, Modifier.weight(1f).alpha(0.85f), lines = 2)
+                Box(Modifier.padding(top = 14.dp).fillMaxWidth().heightIn(min = 46.dp).background(if (blue) DS.lime else DS.ink, CircleShape), Alignment.Center) {
+                    T(button, 16, 600, color = if (blue) DS.ink else Color.White)
+                }
+            }
+            if (blue) Star(22.dp, Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 4.dp), Color.White.copy(alpha = 0.85f))
+        }
+    }
+}
+
+// MARK: Items — every section's list, with search, filter and chart
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ItemsScreen(page: Page.Items) {
     val app = LocalApp.current
     val v = app.store.vault
+    val scope = rememberCoroutineScope()
+    var filterName by rememberSaveable { mutableStateOf(page.filter?.name) }
+    val filter = filterName?.let(Route::valueOf)
+    var searching by rememberSaveable { mutableStateOf(page.search) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val q = query.trim()
+    BackHandler(searching && app.sheet == null && app.confirm == null) { searching = false; query = "" }
+
+    // searching looks through everything in the current filter
+    fun hit(vararg s: String) = q.isEmpty() || s.any { it.contains(q, true) }
+    fun on(r: Route) = filter == null || filter == r
+    val notes = if (on(Route.Notes)) v.notes.filter { hit(it.title, it.body) }.sortedByDescending { it.updated } else emptyList()
+    val keys = if (on(Route.Passwords)) v.logins.filter { hit(it.site, it.username) }.sortedBy { it.site.lowercase() } else emptyList()
+    val cards = if (on(Route.Cards)) v.cards.filter { hit(it.nickname, it.holder, it.brand) } else emptyList()
+    val codes = if (on(Route.Codes)) v.otps.filter { hit(it.issuer, it.account) } else emptyList()
+    val rows: List<Any> = if (filter == Route.Cards) emptyList() else codes + notes + keys + cards
+    val shown = if (filter == Route.Cards) cards.size else rows.size
+    val total = filter?.count(v) ?: v.count
     val reused = v.reusedIds
-    val notes = v.notes.filter { "${it.title} ${it.body}".contains(q, true) }.sortedByDescending { it.updated }
-    val cards = v.cards.filter { "${it.nickname} ${it.holder} ${it.brand}".contains(q, true) }
-    val keys = v.logins.filter { "${it.site} ${it.username}".contains(q, true) }
-    val codes = v.otps.filter { "${it.issuer} ${it.account}".contains(q, true) }
-    if (notes.isEmpty() && cards.isEmpty() && keys.isEmpty() && codes.isEmpty()) {
-        Bubble("Nothing matches \"$q\". Try a site, a card name or a word from a note.")
-        return
-    }
-    @Composable fun header(r: Route, n: Int) = Tag("${r.label} · $n", r.tint)
-    if (notes.isNotEmpty()) { header(Route.Notes, notes.size); notes.forEachIndexed { i, n -> NoteSlip(n, i, { app.go(Route.Notes, n.id) }) } }
-    if (cards.isNotEmpty()) { header(Route.Cards, cards.size); cards.forEach { c -> WalletSlot(c, { app.go(Route.Cards, c.id) }) } }
-    if (keys.isNotEmpty()) { header(Route.Passwords, keys.size); keys.forEach { l -> KeyTagRow(l, l.id in reused, { app.go(Route.Passwords, l.id) }) } }
-    if (codes.isNotEmpty()) { header(Route.Codes, codes.size); codes.forEach { a -> CodeTicket(a, app.now, { app.go(Route.Codes, a.id) }) } }
-}
+    val chart = remember(filter, v) { when (filter) { null -> activityChart(v.notes.map { it.updated } + v.logins.map { it.updated }); Route.Notes -> activityChart(v.notes.map { it.updated }); Route.Passwords -> strengthChart(v.logins); else -> null } }
+    var leaving by remember { mutableStateOf<String?>(null) }
 
-/** Stacks children so each one overlaps the previous, leaving [step] of it showing — the wallet. */
-@Composable
-fun Overlap(step: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
-    androidx.compose.ui.layout.Layout(content) { ms, c ->
-        val ps = ms.map { it.measure(c.copy(minHeight = 0)) }
-        val st = step.roundToPx()
-        val h = if (ps.isEmpty()) 0 else st * (ps.size - 1) + ps.last().height
-        layout(c.maxWidth, h) { ps.forEachIndexed { i, p -> p.place(0, i * st) } }
-    }
-}
-
-// MARK: Sections — big title, search, the section's own objects
-
-@Composable
-fun SectionScreen(route: Route) {
-    val app = LocalApp.current
-    val v = app.store.vault
-    val q = app.query.trim()
-    fun hit(s: String) = q.isEmpty() || s.contains(q, ignoreCase = true)
-    val count = when (route) { Route.Notes -> v.notes.size; Route.Cards -> v.cards.size; Route.Passwords -> v.logins.size; else -> v.otps.size }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedDisplay(route.label, 44.sp, route.tint)
-            Spacer(Modifier.width(12.dp))
-            Tag("$count", Comic.yellow)
-        }
-        if (count > 0) SearchBox(app.query, { app.query = it }, "Search ${route.label.lowercase()}", route.tint, Modifier.padding(start = 16.dp, end = 20.dp, bottom = 6.dp))
-        LazyColumn(contentPadding = pagePadding, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            when (route) {
-                Route.Notes -> itemsIndexed(v.notes.filter { hit("${it.title} ${it.body}") }.sortedByDescending { it.updated }, key = { _, n -> n.id }) { i, n ->
-                    NoteSlip(n, i, { app.openId = n.id }, Modifier.arrive(minOf(i, 8)))
-                }
-                Route.Cards -> item {
-                    // wallet: each card tucked behind the next, its top strip showing
-                    Overlap(66.dp) {
-                        v.cards.filter { hit("${it.nickname} ${it.holder} ${it.brand}") }.forEachIndexed { i, c ->
-                            WalletSlot(c, { app.openId = c.id }, Modifier.arrive(minOf(i, 8)))
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.safeDrawing.asPaddingValues()) {
+            item("head") {
+                Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 14.dp)) {
+                    TopBar(filter?.title ?: "All Items", { IconButton(Ico.back, "Back") { app.back() } }) {
+                        IconButton(if (searching) Ico.x else Ico.search, if (searching) "Close search" else "Search") { searching = !searching; query = "" }
+                    }
+                    AnimatedVisibility(searching, enter = expandVertically(eased(350)) + fadeIn(eased(350)), exit = shrinkVertically(eased(350)) + fadeOut(eased(350))) {
+                        SearchField(query, { query = it }, "Site, card, note or account", Modifier.padding(bottom = 18.dp))
+                    }
+                    Row(Modifier.enter(100, y = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val open = { app.sheet = Sheet.Filter(filter) { filterName = it?.name } }
+                        Column(Modifier.weight(1f)) {
+                            Row(Modifier.press(0.95f, onClick = open).heightIn(min = 36.dp).background(DS.grey, CircleShape).padding(horizontal = 14.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+                                Icon(Ico.sliders, null, Modifier.size(16.dp)); T(filter?.title ?: "Everything", 14, 700)
+                            }
+                            T(if (filter == Route.Passwords) "Key strength · ${filter.counted(total)}" else "In your vault", 18, 500, Modifier.padding(top = 8.dp), DS.muted)
+                            if (filter == Route.Passwords && total > 0) CountUp(v.logins.sumOf { Strength.score(it.password) } * 25 / total, 44) { "$it%" }
+                            else CountUp(total, 44) { n -> filter?.counted(n) ?: "$n item${if (n == 1) "" else "s"}" }
+                        }
+                        Box(Modifier.press(0.9f, onClick = open).size(54.dp, 82.dp).then(if (filter != null) Modifier.background(DS.black, CircleShape) else Modifier.border(1.5.dp, DS.text, CircleShape)), Alignment.Center) {
+                            Icon(Ico.sliders, "Choose a section", Modifier.size(26.dp), tint = if (filter != null) DS.lime else DS.text)
                         }
                     }
                 }
-                Route.Passwords -> {
-                    val reused = v.reusedIds
-                    itemsIndexed(v.logins.filter { hit("${it.site} ${it.username}") }.sortedBy { it.site.lowercase() }, key = { _, l -> l.id }) { i, l ->
-                        KeyTagRow(l, l.id in reused, { app.openId = l.id }, Modifier.arrive(minOf(i, 8)))
+            }
+            if (chart != null && q.isEmpty()) item("chart") { LineChart(chart, Modifier.padding(top = 24.dp)) }
+            item("title") { SectionTitle(if (q.isNotEmpty()) "Results" else if (filter == Route.Cards) "Your Cards" else "All ${filter?.title ?: "Items"}", Modifier.padding(horizontal = 22.dp).reveal(), "$shown shown") }
+            if (shown == 0) item("empty") { T(if (q.isNotEmpty()) "Nothing matches \"$q\"" else "Nothing here yet. Tap + to add ${filter?.let { "a ${it.one}" } ?: "something"}.", 16, 500, Modifier.fillMaxWidth().padding(22.dp), DS.muted, 3, TextAlign.Center) }
+            if (filter == Route.Cards) item("wallet") {
+                // wallet: each card tucked behind the next, its top strip showing
+                Box(Modifier.padding(horizontal = 22.dp)) { Overlap(74.dp) { cards.forEachIndexed { i, c -> WalletSlot(c, { app.go(Page.Detail(Route.Cards, c.id)) }, Modifier.enter(minOf(i, 5) * 80, y = 60.dp)) } } }
+            }
+            itemsIndexed(rows, key = { _, it -> idOf(it) }) { i, it ->
+                val out by animateFloatAsState(if (leaving == idOf(it)) 1f else 0f, eased(300), label = "leave")
+                val m = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).padding(start = 22.dp, end = 22.dp, bottom = 14.dp).reveal(minOf(i, 5) * 60, 30.dp)
+                    .graphicsLayer { translationX = -80.dp.toPx() * out; alpha = 1 - out }
+                when (it) {
+                    is Note -> BigRow(i, it.title.ifEmpty { "Untitled" }, "${relativeDay(it.updated)}  •  ${it.words} word${if (it.words == 1) "" else "s"}", "", { app.go(Page.Detail(Route.Notes, it.id)) }, m, it.preview,
+                        { Icon(Ico.note, null, Modifier.size(32.dp)) }, Ico.trash, "Delete note") {
+                        app.confirm = Confirm("Delete this note?", "\"${it.title.ifEmpty { "Untitled" }}\" will be gone for good.") {
+                            scope.launch { leaving = it.id; delay(300); app.store.update { v -> v.copy(notes = v.notes.filter { n -> n.id != it.id }) } }
+                        }
+                    }
+                    is Login -> BigRow(i, it.site, it.username.ifEmpty { "No username" }, if (it.id in reused && !Strength.isWeak(it.password)) "Reused" else strengthWord(Strength.score(it.password)), { app.go(Page.Detail(Route.Passwords, it.id)) }, m, "",
+                        { T(it.site.initial(), 30, 700, Modifier) }, Ico.copy, "Copy password") { app.copy(it.password, "Password") }
+                    is Card -> BigRow(i, it.nickname.ifEmpty { it.brand }, "${it.brand}  •  ${it.expiry}", "•• ${it.last4}", { app.go(Page.Detail(Route.Cards, it.id)) }, m, "",
+                        { Icon(Ico.card, null, Modifier.size(32.dp)) }, Ico.copy, "Copy card number") { app.copy(it.digits, "Card number") }
+                    is OTPAccount -> {
+                        val left = TOTP.secondsLeft(it.period, app.now); val code = TOTP.code(it.secret, app.now, it.digits, it.period)
+                        BigRow(i, it.issuer.ifEmpty { "Account" }, it.account.ifEmpty { "${left}s left" }, code?.let(::spaced) ?: "––– –––", { app.go(Page.Detail(Route.Codes, it.id)) }, m, "",
+                            { T(it.issuer.initial(), 30, 700); Box(Modifier.size(76.dp).padding(3.dp)) { TimerRing(left, it.period, color = DS.blue, width = 4.dp) } }, Ico.copy, "Copy code") { code?.let { c -> app.copy(c, "${it.issuer} code") } }
                     }
                 }
-                else -> itemsIndexed(v.otps.filter { hit("${it.issuer} ${it.account}") }, key = { _, a -> a.id }) { i, a ->
-                    CodeTicket(a, app.now, { app.openId = a.id }, Modifier.arrive(minOf(i, 8)))
-                }
             }
-            if (count == 0) item {
-                Panel(Modifier.fillMaxWidth().arrive(0), tag = "NOTHING HERE YET", tagColor = route.tint) {
-                    Bubble(when (route) {
-                        Route.Notes -> "A blank page! Hit + and start typing."
-                        Route.Cards -> "Your wallet is empty. Hit + to add a card."
-                        Route.Passwords -> "No keys on the ring. Hit + to add one."
-                        else -> "No codes yet. Hit + and paste a setup link."
-                    })
-                    ComicButton("Sync from Mac", Comic.yellow, icon = Icons.Filled.QrCodeScanner) { app.syncing = true }
-                }
-            }
+            item("foot") { Spacer(Modifier.height(96.dp)) }
         }
+        if (!WindowInsets.isImeVisible) Box(Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(22.dp).pop(500).pulse().press(0.88f) { if (filter != null) app.add(filter) else app.sheet = Sheet.Add }
+            .size(68.dp).background(DS.lime, CircleShape), Alignment.Center) { Icon(Ico.plus, "Add ${filter?.one ?: "item"}", Modifier.size(27.dp), tint = DS.ink) }
     }
 }
 
-// MARK: Details
+private fun idOf(x: Any) = when (x) { is Note -> x.id; is Login -> x.id; is Card -> x.id; is OTPAccount -> x.id; else -> "" }
+
+// MARK: Vault health — sync, and what needs attention
 
 @Composable
-fun DetailScreen(route: Route, id: String) {
+fun HealthScreen() {
     val app = LocalApp.current
     val v = app.store.vault
-    when (route) {
-        Route.Notes -> v.notes.firstOrNull { it.id == id }?.let { NoteDetail(it) }
-        Route.Cards -> v.cards.firstOrNull { it.id == id }?.let { CardDetail(it) }
-        Route.Passwords -> v.logins.firstOrNull { it.id == id }?.let { KeyDetail(it, it.id in v.reusedIds) }
-        else -> v.otps.firstOrNull { it.id == id }?.let { CodeDetail(it) }
-    } ?: run { app.openId = null }
-}
-
-@Composable
-private fun DetailBar(title: String, tint: Color, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp, top = 12.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconBlock(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack)
-        Spacer(Modifier.width(14.dp))
-        Box(Modifier.weight(1f)) { OutlinedDisplay(title.uppercase().take(18), 30.sp, tint) }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { actions() }
-    }
-}
-
-@Composable
-private fun DetailPage(title: String, tint: Color, actions: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
-    val app = LocalApp.current
-    Column(Modifier.fillMaxSize()) {
-        DetailBar(title, tint, { app.openId = null }, actions)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 20.dp, bottom = 40.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally) { content() }
-    }
-}
-
-/** Label over value, with COPY and reveal blocks. */
-@Composable
-fun FieldLine(label: String, value: String, secret: Boolean = false, mono: Boolean = false, onCopy: (() -> Unit)? = null) {
-    var reveal by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label.uppercase(), fontFamily = Display, fontSize = 13.sp, color = LocalContentColor().copy(alpha = 0.6f))
-            Text(if (value.isEmpty()) "—" else if (secret && !reveal) "•".repeat(12) else value, fontSize = 16.sp, fontWeight = FontWeight.Medium,
-                fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default, color = LocalContentColor())
-        }
-        if (secret) { IconBlock(if (reveal) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, "Show", size = 38.dp) { reveal = !reveal }; Spacer(Modifier.width(8.dp)) }
-        if (onCopy != null) IconBlock(Icons.Filled.ContentCopy, "Copy", Comic.yellow, 38.dp, onCopy)
-    }
-}
-
-@Composable
-fun NoteDetail(note: Note) {
-    val app = LocalApp.current
-    var title by remember(note.id) { mutableStateOf(note.title) }
-    var body by remember(note.id) { mutableStateOf(note.body) }
-    fun save() = app.store.update { v -> v.copy(notes = v.notes.map { if (it.id == note.id) it.copy(title = title, body = body, updated = System.currentTimeMillis().toDouble()) else it }) }
-    fun leave() {
-        if (title.isBlank() && body.isBlank()) app.store.update { v -> v.copy(notes = v.notes.filter { it.id != note.id }) }
-        app.openId = null
-    }
-    BackHandler { leave() }
-    Column(Modifier.fillMaxSize().imePadding()) {
-        DetailBar("Note", Comic.yellow, { leave() }) {
-            IconBlock(Icons.Filled.Delete, "Delete", Comic.pink) { app.store.update { v -> v.copy(notes = v.notes.filter { it.id != note.id }) }; app.openId = null }
-        }
-        // a sheet of typing paper: cream with ink type in both modes, red margin rule, typewriter face
-        Column(Modifier.padding(start = 16.dp, end = 20.dp, bottom = 20.dp).fillMaxSize().comic(Paper.sheet)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Tag("1 · NOTE", Comic.yellow)
-                Spacer(Modifier.weight(1f))
-                Text(relativeDay(note.updated).uppercase(), Modifier.padding(end = 14.dp).rotate(-4f)
-                    .border(2.dp, Paper.margin, androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
-                    fontFamily = Paper.type, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Paper.margin)
-            }
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.padding(start = 26.dp).width(2.dp).fillMaxHeight().background(Paper.margin.copy(alpha = 0.7f)))
-                Column(Modifier.padding(start = 14.dp, end = 16.dp, top = 12.dp, bottom = 14.dp).fillMaxSize()) {
-                    Box {
-                        if (title.isEmpty()) Text("Title", fontFamily = Paper.type, fontWeight = FontWeight.Bold, fontSize = 26.sp, color = Paper.ink.copy(alpha = 0.3f))
-                        val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-                        LaunchedEffect(note.id) { if (note.title.isEmpty() && note.body.isEmpty()) runCatching { focus.requestFocus() } }
-                        TextInput(title, { title = it; save() }, singleLine = true,
-                            textStyle = TextStyle(fontFamily = Paper.type, fontWeight = FontWeight.Bold, fontSize = 26.sp, color = Paper.ink),
-                            cursorBrush = SolidColor(Paper.margin), modifier = Modifier.fillMaxWidth().focusRequester(focus))
-                    }
-                    Box(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(2.dp).background(Paper.ink))
-                    Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        if (body.isEmpty()) Text("Start typing…", fontFamily = Paper.type, fontSize = 17.sp, color = Paper.ink.copy(alpha = 0.35f))
-                        TextInput(body, { body = it; save() }, transform = { v ->
-                            // typed "=" after some arithmetic → write the answer after it, caret after the answer
-                            val at = v.selection.start - 1
-                            if (v.selection.collapsed && v.text.length == body.length + 1)
-                                Calc.afterEquals(v.text, at)?.let { (t, c) -> androidx.compose.ui.text.input.TextFieldValue(t, androidx.compose.ui.text.TextRange(c)) } ?: v
-                            else v
-                        }, textStyle = TextStyle(fontFamily = Paper.type, fontSize = 17.sp, lineHeight = 28.sp, color = Paper.ink),
-                            cursorBrush = SolidColor(Paper.margin), modifier = Modifier.fillMaxWidth())
-                    }
-                    Text("${body.split(Regex("\\s+")).count { it.isNotEmpty() }} words · ${body.length} characters",
-                        fontFamily = Paper.type, fontSize = 12.sp, color = Paper.ink.copy(alpha = 0.55f), modifier = Modifier.padding(top = 8.dp))
-                }
+    val issues = v.issues
+    val covered = v.logins.count { l -> v.otps.any { o -> o.issuer.isNotBlank() && l.site.contains(o.issuer, true) } }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 32.dp)) {
+        TopBar("Vault Health", { IconButton(Ico.back, "Back") { app.back() } }) { Spacer(Modifier.width(52.dp)) }
+        On(Color.White) {
+            Column(Modifier.enter(100, 700, from = 0.94f).fillMaxWidth().clip(RoundedCornerShape(28.dp)).silk(if (LocalDark.current) Color(0xFF262626) else Color(0xFF0D0D0D)).padding(horizontal = 22.dp, vertical = 26.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(112.dp).background(if (issues.isEmpty()) DS.lime else DS.amber, CircleShape).padding(4.dp)) { CircleIcon(Ico.shield, DS.blue, Color.White, 104.dp, 46.dp) }
+                T(if (issues.isEmpty()) "Everything looks safe" else "${issues.size} key${if (issues.size == 1) "" else "s"} to fix", 24, 700, Modifier.padding(top = 16.dp), lines = 2, align = TextAlign.Center)
+                T("AES-256 · offline · this phone only", 13, 500, Modifier.padding(top = 4.dp, bottom = 18.dp), DS.dim)
+                SolidButton("Sync with Mac", DS.lime, Modifier.fillMaxWidth(), Ico.scan, DS.ink) { app.go(Page.Sync) }
             }
         }
-    }
-}
-
-
-@Composable
-fun CardDetail(c: Card) {
-    val app = LocalApp.current
-    var flipped by remember(c.id) { mutableStateOf(false) }
-    val angle by animateFloatAsState(if (flipped) 180f else 0f, tween(500), label = "flip")
-    DetailPage(c.nickname.ifEmpty { c.brand }, Comic.pink, {
-        IconBlock(Icons.Filled.Edit, "Edit") { app.sheet = Sheet.CardEdit(c) }
-        IconBlock(Icons.Filled.Delete, "Delete", Comic.pink) { app.store.update { v -> v.copy(cards = v.cards.filter { it.id != c.id }) }; app.openId = null }
-    }) {
-        Box(Modifier.padding(top = 4.dp, end = 5.dp).arrive(0).clickable(remember { MutableInteractionSource() }, null) { flipped = !flipped }
-            .graphicsLayer { rotationY = angle; cameraDistance = 14f * density }) {
-            if (angle <= 90f) ComicCard(c, 320.dp) else Box(Modifier.graphicsLayer { rotationY = 180f }) { ComicCard(c, 320.dp, back = true) }
-        }
-        Text("TAP THE CARD TO FLIP IT", fontFamily = Display, fontSize = 13.sp, color = LocalContentColor().copy(alpha = 0.55f))
-        Panel(Modifier.fillMaxWidth().arrive(1), tag = "2 · DETAILS", tagColor = Comic.pink) {
-            FieldLine("Card number", c.grouped, secret = true, mono = true) { app.copy(c.digits, "Card number") }
-            FieldLine("Name on card", c.holder) { app.copy(c.holder, "Name", false) }
-            FieldLine("Expires", c.expiry, mono = true) { app.copy(c.expiry, "Expiry", false) }
-            FieldLine("Security code", c.cvv, secret = true, mono = true) { app.copy(c.cvv, "CVV") }
-        }
-        val ctx = LocalContext.current
-        ComicButton("Open Google Wallet", Comic.yellow, Modifier.fillMaxWidth().arrive(2), Icons.Filled.Wallet) {
-            // real tap-to-pay needs the bank to issue the card into Google Wallet; we hand over there with the number copied
-            app.copy(c.digits, "Card number")
-            openGoogleWallet(ctx)
-        }
-    }
-}
-
-@Composable
-fun KeyDetail(l: Login, reused: Boolean) {
-    val app = LocalApp.current
-    val weak = Strength.isWeak(l.password)
-    var reveal by remember(l.id) { mutableStateOf(false) }
-    DetailPage(l.site, Comic.teal, {
-        IconBlock(Icons.Filled.Edit, "Edit") { app.sheet = Sheet.LoginEdit(l) }
-        IconBlock(Icons.Filled.Delete, "Delete", Comic.pink) { app.store.update { v -> v.copy(logins = v.logins.filter { it.id != l.id }) }; app.openId = null }
-    }) {
-        Panel(Modifier.fillMaxWidth().arrive(0), Comic.teal, "1 · ${l.site}", Comic.yellow) {
-            FieldLine("Username", l.username) { app.copy(l.username, "Username", false) }
-            Text("PASSWORD", fontFamily = Display, fontSize = 13.sp, color = Comic.ink.copy(alpha = 0.7f))
-            Row(Modifier.fillMaxWidth().comic(Comic.ink, 3.dp).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (!reveal) androidx.compose.ui.text.AnnotatedString("•".repeat(14)) else buildAnnotatedString {
-                    l.password.forEach { ch -> withStyle(SpanStyle(color = when { ch.isDigit() -> Comic.teal; !ch.isLetterOrDigit() -> Comic.pink; else -> Comic.yellow })) { append(ch) } }
-                }, Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Comic.yellow)
-                IconBlock(if (reveal) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, "Show", Color.White, 38.dp) { reveal = !reveal }
-                Spacer(Modifier.width(8.dp))
-                IconBlock(Icons.Filled.ContentCopy, "Copy", Comic.yellow, 38.dp) { app.copy(l.password, "Password") }
+        SectionTitle("Needs Attention", Modifier.reveal(), "${issues.size}")
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (issues.isEmpty()) T("You're all caught up.", 16, 500, Modifier.fillMaxWidth().padding(vertical = 14.dp), DS.muted, align = TextAlign.Center)
+            issues.forEachIndexed { i, l ->
+                SmallRow(2, if (Strength.isWeak(l.password)) "${l.site} is weak" else "${l.site} is reused", if (Strength.isWeak(l.password)) "Easy to guess · tap to fix" else "Same password on another account", { app.go(Page.Detail(Route.Passwords, l.id)) },
+                    Modifier.reveal(minOf(i, 5) * 50), Ico.bell)
             }
-        }
-        if (weak || reused) Bubble(if (weak) "Tessera: this one's weak — easy to guess. Edit it and generate a strong one!"
-            else "Tessera: you use this password on another account too.", Modifier.arrive(1), Comic.pink)
-        Panel(Modifier.fillMaxWidth().arrive(2), tag = "2 · STRENGTH", tagColor = Comic.teal) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(listOf("VERY WEAK", "WEAK", "FAIR", "STRONG", "VERY STRONG")[Strength.score(l.password)], Modifier.weight(1f),
-                    fontFamily = Display, fontSize = 22.sp, color = LocalContentColor())
-                Segments(Strength.score(l.password))
-            }
-            Text("Time to crack by brute force: ${if (weak) "easy to guess" else Strength.crackTime(l.password)}", fontSize = 13.sp, color = LocalContentColor().copy(alpha = 0.7f))
+            if (v.logins.isNotEmpty()) SmallRow(0, "Codes cover $covered of ${v.logins.size} keys", "Two-step codes stop a stolen password", { app.go(Page.Items(Route.Codes)) }, Modifier.reveal(100), Ico.clock)
         }
     }
-}
-
-@Composable
-fun CodeDetail(a: OTPAccount) {
-    val app = LocalApp.current
-    val left = TOTP.secondsLeft(a.period, app.now)
-    val code = TOTP.code(a.secret, app.now, a.digits, a.period)
-    val next = TOTP.code(a.secret, app.now + a.period * 1000L, a.digits, a.period)
-    var copied by remember { mutableStateOf(false) }
-    LaunchedEffect(copied) { if (copied) { delay(1300); copied = false } }
-    val fraction by animateFloatAsState(left.toFloat() / a.period, tween(if (left == a.period) 300 else 1000, easing = LinearEasing), label = "drain")
-    DetailPage(a.issuer.ifEmpty { "Account" }, Comic.violet, {
-        IconBlock(Icons.Filled.Delete, "Delete", Comic.pink) { app.store.update { v -> v.copy(otps = v.otps.filter { it.id != a.id }) }; app.openId = null }
-    }) {
-        Panel(Modifier.fillMaxWidth().arrive(0), Comic.yellow, "1 · ${a.issuer.ifEmpty { "Account" }}", Comic.yellow,
-            onClick = { code?.let { app.copy(it, "${a.issuer} code"); copied = true } }) {
-            AnimatedContent(if (copied) "COPIED!" else code?.let(::spaced) ?: "––– –––", label = "code",
-                transitionSpec = { (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) }) { t ->
-                Text(t, Modifier.fillMaxWidth(), fontFamily = Display, fontSize = 64.sp, color = if (copied) Comic.pink else Comic.ink,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            }
-            PowerBar("", fraction, if (left <= 5) Comic.pink else Comic.violet)
-            Text(if (left <= 5) "HURRY — NEW CODE IN ${left}S" else "TAP TO COPY · NEW CODE IN ${left}S", Modifier.fillMaxWidth(),
-                fontFamily = Display, fontSize = 15.sp, color = Comic.ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        }
-        Panel(Modifier.fillMaxWidth().arrive(1), tag = "2 · DETAILS", tagColor = Comic.violet) {
-            FieldLine("Next code", next?.let(::spaced) ?: "—", mono = true)
-            FieldLine("Account", a.account) { app.copy(a.account, "Account", false) }
-            FieldLine("Refreshes", "Every ${a.period} seconds · ${a.digits} digits")
-        }
-    }
-}
-
-private const val WALLET = "com.google.android.apps.walletnfcrel"
-
-/** Opens Google Wallet, or its Play Store page if it isn't installed. */
-fun openGoogleWallet(ctx: android.content.Context) {
-    val launch = ctx.packageManager.getLaunchIntentForPackage(WALLET)
-    val intent = launch ?: android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=$WALLET"))
-    intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { ctx.startActivity(intent) }
 }
 
 // MARK: Lock — shown until the fingerprint / phone lock lets you in
@@ -582,21 +358,15 @@ fun openGoogleWallet(ctx: android.content.Context) {
 fun LockScreen() {
     val app = LocalApp.current
     LaunchedEffect(Unit) { app.unlock() }
-    Box(Modifier.fillMaxSize()) {
-        HalftoneBackground()
-        Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Logo()
-            Spacer(Modifier.height(30.dp))
-            Box(Modifier.size(130.dp).rotate(-4f).comic(Comic.yellow, 6.dp, androidx.compose.foundation.shape.RoundedCornerShape(22.dp), 4.dp),
-                contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Fingerprint, null, tint = Comic.ink, modifier = Modifier.size(76.dp))
-            }
-            Spacer(Modifier.height(26.dp))
-            OutlinedDisplay("VAULT LOCKED", 44.sp, Color.White)
-            Spacer(Modifier.height(18.dp))
-            Bubble(app.lockError?.let { "$it — tap UNLOCK to try again." } ?: "Touch the fingerprint sensor, or use your phone's PIN, pattern or password.")
-            Spacer(Modifier.height(16.dp))
-            ComicButton("Unlock", Comic.pink, Modifier.fillMaxWidth(), size = 22.sp) { app.unlock() }
+    Column(Modifier.fillMaxSize().background(DS.ink).systemBarsPadding().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        T("Tessera", 20, 700, Modifier.enter(ms = 500, y = (-16).dp).padding(top = 14.dp))
+        Spacer(Modifier.weight(1f))
+        Column(Modifier.enter(100, 700, from = 0.94f).fillMaxWidth().clip(RoundedCornerShape(34.dp)).silk(Color(0xFF242424)).padding(horizontal = 24.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(128.dp).background(DS.lime, CircleShape).padding(4.dp)) { CircleIcon(Ico.finger, DS.blue, Color.White, 120.dp, 64.dp) }
+            T("Vault Locked", 34, 700, Modifier.padding(top = 24.dp))
+            T(app.lockError?.let { "$it. Tap to try again." } ?: "Use your fingerprint, or your phone's PIN, pattern or password.", 16, 500, Modifier.padding(top = 8.dp), Color(0xFFC9C9C9), 4, TextAlign.Center)
         }
+        Spacer(Modifier.weight(1f))
+        ActionBar("Tap to unlock", Ico.finger, "Unlock", Modifier.enter(300), left = { Star(30.dp) }) { app.unlock() }
     }
 }
