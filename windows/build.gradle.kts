@@ -27,7 +27,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "Tessera"
-            packageVersion = "2.2.0"
+            packageVersion = "2.3.0"
             description = "Offline vault for notes, cards, passwords and 2FA codes"
             vendor = "Tessera"
             modules("jdk.crypto.ec")

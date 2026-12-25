@@ -143,7 +143,6 @@ private fun qr(text: String) = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE
 @Composable
 private fun Receive() {
     val app = LocalApp.current
-    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val assembler = remember { Sync.Assembler() }
     var received by remember { mutableIntStateOf(0) }
@@ -152,25 +151,14 @@ private fun Receive() {
     var code by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<Pair<Vault, Merged>?>(null) }
-    var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
-    // asked directly: biometric's old FragmentActivity crashes on the request codes activity-compose picks. The answer is read on return.
-    fun ask() = ActivityCompat.requestPermissions(ctx as Activity, arrayOf(Manifest.permission.CAMERA), 1)
-    LaunchedEffect(Unit) { if (!granted) ask() }
-    LifecycleResumeEffect(Unit) { granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED; onPauseOrDispose {} }
 
     when (stage) {
         "scan" -> {
             Notice("On your Mac, open Tessara and click Sync. Point the camera at the code until every part is collected.")
-            Box(Modifier.enter(100, 700, from = 0.94f).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(34.dp)).background(Color(0xFF0D0D0D)),
-                contentAlignment = Alignment.Center) {
-                if (granted) QrCamera { text ->
-                    if (assembler.add(text)) {
-                        received = assembler.received; total = assembler.total
-                        if (assembler.complete && stage == "scan") stage = "code"
-                    }
-                } else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    CircleIcon(Ico.scan, DS.blue, Color.White, 80.dp, 34.dp, Modifier.pulse(DS.blue))
-                    SolidButton("Allow the camera", DS.lime, ink = DS.ink) { ask() }
+            QrScanner { text ->
+                if (assembler.add(text)) {
+                    received = assembler.received; total = assembler.total
+                    if (assembler.complete && stage == "scan") stage = "code"
                 }
             }
             Progress(received, total)
@@ -226,6 +214,25 @@ private fun Progress(received: Int, total: Int) {
     }
 }
 
+/** Square camera view that reports every QR code it sees; asks for the camera first if needed. */
+@Composable
+fun QrScanner(onText: (String) -> Unit) {
+    val ctx = LocalContext.current
+    var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
+    // asked directly: biometric's old FragmentActivity crashes on the request codes activity-compose picks. The answer is read on return.
+    fun ask() = ActivityCompat.requestPermissions(ctx as Activity, arrayOf(Manifest.permission.CAMERA), 1)
+    LaunchedEffect(Unit) { if (!granted) ask() }
+    LifecycleResumeEffect(Unit) { granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED; onPauseOrDispose {} }
+    Box(Modifier.enter(100, 700, from = 0.94f).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(34.dp)).background(Color(0xFF0D0D0D)),
+        contentAlignment = Alignment.Center) {
+        if (granted) QrCamera(onText)
+        else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            CircleIcon(Ico.scan, DS.blue, Color.White, 80.dp, 34.dp, Modifier.pulse(DS.blue))
+            SolidButton("Allow the camera", DS.lime, ink = DS.ink) { ask() }
+        }
+    }
+}
+
 /** CameraX preview with a ZXing QR reader on every frame (decoding happens on-device). */
 @Composable
 private fun QrCamera(onText: (String) -> Unit) {
@@ -239,7 +246,7 @@ private fun QrCamera(onText: (String) -> Unit) {
     // turn the camera off when leaving the page
     DisposableEffect(Unit) { onDispose { ProcessCameraProvider.getInstance(ctx).let { f -> f.addListener({ f.get().unbindAll(); executor.shutdown() }, main) } } }
     AndroidView(factory = { c ->
-        val view = PreviewView(c).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+        val view = PreviewView(c).apply { scaleType = PreviewView.ScaleType.FILL_CENTER; implementationMode = PreviewView.ImplementationMode.COMPATIBLE }   // moves and clips with the sheet
         val future = ProcessCameraProvider.getInstance(c)
         future.addListener({
             val provider = future.get()

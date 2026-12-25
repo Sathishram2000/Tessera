@@ -23,5 +23,9 @@ class CoreTest {
         assertEquals("GitHub", a.issuer); assertEquals("me@mail.com", a.account)
         assertEquals("Acme Co", TOTP.parse("otpauth://totp/Acme Co:sam?secret=JBSWY3DPEHPK3PXP")!!.issuer)
         assertNull(TOTP.parse("https://example.com"))
+        // a scanned QR can hold anything: never crash, never save an account whose codes would be wrong
+        val ok = "otpauth://totp/A:b?secret=JBSWY3DPEHPK3PXP"
+        for (bad in listOf("&issuer=%zz", "&digits=0", "&digits=99", "&digits=x", "&period=0", "&algorithm=SHA256")) assertNull(bad, TOTP.parse(ok + bad))
+        assertEquals(8, TOTP.parse("$ok&algorithm=SHA1&digits=8&period=60")!!.digits)
     }
 }

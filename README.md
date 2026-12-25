@@ -18,8 +18,8 @@
 
 <p align="center">
   <a href="https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.2-mac.dmg"><b>⬇ Mac</b></a> &nbsp;·&nbsp;
-  <a href="https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.2-android.apk"><b>⬇ Android</b></a> &nbsp;·&nbsp;
-  <a href="https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.2-windows.msi"><b>⬇ Windows</b></a>
+  <a href="https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.3-android.apk"><b>⬇ Android</b></a> &nbsp;·&nbsp;
+  <a href="https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.3-windows.msi"><b>⬇ Windows</b></a>
 </p>
 
 <p align="center">
@@ -105,7 +105,7 @@
 | 📝 **Notes** | Type `12*3+4=` and the answer appears after the `=`. |
 | 💳 **Wallet** | Your cards in a stack. Flip one for the security code. On Android, tap a contactless card on the back of the phone to fill in its number and expiry. |
 | 🔑 **Keys** | Passwords, with weak and reused ones marked and an estimate of how long each would take to crack. Generates strong ones. |
-| 🔢 **Codes** | Two-factor (TOTP) codes with a live countdown. Add them from an `otpauth://` link or a setup key. |
+| 🔢 **Codes** | Two-factor (TOTP) codes with a live countdown. On Android, scan the QR code a website shows; anywhere, paste an `otpauth://` link or a setup key. |
 | 🏠 **Home** | Live codes, what needs fixing and your latest items on one page, plus search across everything. |
 | 🔄 **Sync** | Mac to phone or phone to Mac over QR codes. Only new and newer items move. |
 | 📋 **Clipboard** (Mac) | Remembers what you copy. Search it, pin clips and paste from any app with ⇧⌘V. |
@@ -143,13 +143,13 @@ Google Play yet, so each system shows a warning the first time.
 
 ### 🤖 Android (Android 8 or newer)
 
-1. On your phone, download **[Tessera-2.2-android.apk](https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.2-android.apk)** and open it.
+1. On your phone, download **[Tessera-2.3-android.apk](https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.3-android.apk)** and open it.
 2. If Android asks, allow your browser or Files app to **install unknown apps**, then tap **Install**. Play Protect may warn about an unknown developer.
 3. Open Tessera and unlock with your fingerprint, PIN, pattern or password.
 
 ### 🪟 Windows (Windows 10 or 11)
 
-1. Download **[Tessera-2.2-windows.msi](https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.2-windows.msi)** and open it.
+1. Download **[Tessera-2.3-windows.msi](https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.3-windows.msi)** and open it.
 2. If you see **Windows protected your PC**, click **More info → Run anyway**.
 3. Open Tessera from the Start menu and unlock with **Windows Hello** or your Windows password.
 
@@ -176,7 +176,7 @@ Closing the window keeps it in the menu bar so the shortcuts keep working.
 
 ## Sync between Mac and phone
 
-The **sender** shows looping QR codes and an 8-character code. The **receiver** scans them and asks for the code. Use version 2.2 on both.
+The **sender** shows looping QR codes and an 8-character code. The **receiver** scans them and asks for the code. Use version 2.2 or newer on both.
 
 | | Mac → phone | Phone → Mac |
 |---|---|---|

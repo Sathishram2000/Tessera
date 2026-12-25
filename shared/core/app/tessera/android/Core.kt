@@ -113,7 +113,9 @@ object TOTP {
     fun secondsLeft(period: Int, timeMillis: Long = System.currentTimeMillis()) = period - ((timeMillis / 1000) % period).toInt()
 
     /** otpauth://totp/Issuer:account?secret=...&issuer=... (parsed by hand: labels often hold unencoded spaces) */
-    fun parse(uri: String): OTPAccount? {
+    fun parse(uri: String): OTPAccount? = runCatching { read(uri) }.getOrNull()   // broken %-escapes throw
+
+    private fun read(uri: String): OTPAccount? {
         val u = uri.trim()
         if (!u.startsWith("otpauth://totp/", ignoreCase = true)) return null
         val rest = u.substring("otpauth://totp/".length)
@@ -123,13 +125,17 @@ object TOTP {
             .associate { it.substringBefore('=').lowercase() to dec(it.substringAfter('=')) }
         val secret = q["secret"] ?: return null
         if (base32(secret) == null) return null
+        // Anything else would save fine and then show wrong codes.
+        if ((q["algorithm"] ?: "SHA1").uppercase() !in setOf("SHA1", "HMACSHA1")) return null
+        val digits = (q["digits"] ?: "6").toIntOrNull()?.takeIf { it in 6..8 } ?: return null
+        val period = (q["period"] ?: "30").toIntOrNull()?.takeIf { it in 1..3600 } ?: return null
         val parts = label.split(":", limit = 2)
         return OTPAccount(
             issuer = q["issuer"] ?: if (parts.size == 2) parts[0] else "",
             account = (if (parts.size == 2) parts[1] else label).trim(),
             secret = secret,
-            digits = q["digits"]?.toIntOrNull() ?: 6,
-            period = q["period"]?.toIntOrNull() ?: 30,
+            digits = digits,
+            period = period,
         )
     }
 }

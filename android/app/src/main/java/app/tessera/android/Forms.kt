@@ -164,13 +164,14 @@ fun LoginForm(initial: Login) {
 fun CodeForm() {
     val app = LocalApp.current
     val ctx = LocalContext.current
-    var byLink by remember { mutableStateOf(true) }
+    var mode by remember { mutableStateOf("Scan") }
+    var problem by remember { mutableStateOf<String?>(null) }
     var uri by remember { mutableStateOf("") }
     var acc by remember { mutableStateOf(OTPAccount()) }
     var showKey by remember { mutableStateOf(false) }
-    val parsed = if (byLink) TOTP.parse(uri) else null
+    val parsed = if (mode != "Key") TOTP.parse(uri) else null
     val draft = parsed ?: acc
-    val valid = if (byLink) parsed != null else TOTP.base32(acc.secret) != null
+    val valid = if (mode != "Key") parsed != null else TOTP.base32(acc.secret) != null
     FormSheet("New code", valid, "Add code", onSave = {
         app.store.update { v -> v.copy(otps = v.otps + draft) }
         app.show(Route.Codes, draft.id)
@@ -182,15 +183,27 @@ fun CodeForm() {
             }
         }
         Row(Modifier.fillMaxWidth().background(DS.field, CircleShape).padding(5.dp)) {
-            listOf(true to "Setup link", false to "Setup key").forEach { (link, label) ->
-                val on = byLink == link
+            listOf("Scan", "Link", "Key").forEach { label ->
+                val on = mode == label
                 val fill by animateColorAsState(if (on) DS.blue else DS.blue.copy(alpha = 0f), label = "tab")
-                Box(Modifier.weight(1f).press { byLink = link }.heightIn(min = 46.dp).background(fill, CircleShape).semantics { selected = on }, contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f).press { mode = label }.heightIn(min = 46.dp).background(fill, CircleShape).semantics { selected = on }, contentAlignment = Alignment.Center) {
                     T(label, 16, 700, color = if (on) Color.White else DS.text)
                 }
             }
         }
-        if (byLink) {
+        if (mode == "Scan") {
+            if (parsed == null) {
+                QrScanner { text ->
+                    if (TOTP.parse(text) != null) { uri = text; problem = null }
+                    else problem = if (text.startsWith("otpauth-migration:", ignoreCase = true)) "That's a Google Authenticator export. Scan the code the website shows instead."
+                        else "That QR code isn't a 2FA code Tessera can use."
+                }
+                problem?.let { Notice(it, DS.red, Color.White) } ?: Notice("On the website, turn on two-factor login and choose authenticator app. Point the camera at the QR code it shows.")
+            } else {
+                Notice(listOf(parsed.issuer, parsed.account).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "Code found" }, DS.lime, DS.ink)
+                PillButton("Scan again", DS.field, DS.text) { uri = "" }
+            }
+        } else if (mode == "Link") {
             Field("Setup link", uri, { uri = it }, "otpauth://totp/…", mono = true)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PillButton("Paste", DS.lime, DS.ink) {
