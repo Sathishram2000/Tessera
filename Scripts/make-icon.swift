@@ -1,4 +1,4 @@
-// Renders the Tessera app icon (comic style) → Resources/AppIcon.icns + Android launcher mipmaps
+// Draws the Tessera app icon → Mac (.icns set, .png), Android launcher images, Windows (.ico, .png)
 // Run: swift Scripts/make-icon.swift && iconutil -c icns Resources/AppIcon.iconset -o Resources/AppIcon.icns
 import SwiftUI
 import AppKit
@@ -6,75 +6,69 @@ import AppKit
 func c(_ h: UInt32) -> Color {
     Color(.sRGB, red: Double((h >> 16) & 0xFF) / 255, green: Double((h >> 8) & 0xFF) / 255, blue: Double(h & 0xFF) / 255)
 }
-let ink = c(0x121114), yellow = c(0xFFD23F), pink = c(0xF0457A), rays = c(0xF46A95)
+// blue and lime are the app's own (Design.swift); the plate runs from a little lighter to a little darker blue
+let ink = c(0x121212), lime = c(0xD4F33C), blue = LinearGradient(colors: [c(0x3D74FF), c(0x1450F0)], startPoint: .top, endPoint: .bottom)
 
-struct Keyhole: Shape {
+/// Home's vault card, 500 × 500, with the corner cut out for the round button.
+struct VaultCard: Shape {
     func path(in r: CGRect) -> Path {
-        var p = Path()
-        let d = r.width * 0.62
-        p.addEllipse(in: CGRect(x: r.midX - d / 2, y: r.minY, width: d, height: d))
-        let top = r.minY + d * 0.7
-        p.move(to: CGPoint(x: r.midX - d * 0.22, y: top))
-        p.addLine(to: CGPoint(x: r.midX + d * 0.22, y: top))
-        p.addLine(to: CGPoint(x: r.midX + d * 0.4, y: r.maxY))
-        p.addLine(to: CGPoint(x: r.midX - d * 0.4, y: r.maxY))
-        p.closeSubpath()
-        return p
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + x, y: r.minY + y) }
+        var s = Path()
+        s.move(to: p(96, 0))
+        s.addLine(to: p(250, 0)); s.addQuadCurve(to: p(310, 60), control: p(310, 0))
+        s.addLine(to: p(310, 118)); s.addQuadCurve(to: p(382, 190), control: p(310, 190))
+        s.addLine(to: p(440, 190)); s.addQuadCurve(to: p(500, 250), control: p(500, 190))
+        s.addLine(to: p(500, 404)); s.addQuadCurve(to: p(404, 500), control: p(500, 500))
+        s.addLine(to: p(96, 500)); s.addQuadCurve(to: p(0, 404), control: p(0, 500))
+        s.addLine(to: p(0, 96)); s.addQuadCurve(to: p(96, 0), control: p(0, 0))
+        return s
     }
 }
 
-/// Pink comic sunburst, rays fanning from just left of centre.
-struct Burst: View {
-    var body: some View {
-        Canvas { ctx, size in
-            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(pink))
-            let o = CGPoint(x: size.width * 0.42, y: size.height * 0.55), r = size.width * 1.5
-            for i in stride(from: 0, to: 32, by: 2) {
-                let a0 = Double(i) * .pi / 16, a1 = Double(i + 1) * .pi / 16
-                var p = Path()
-                p.move(to: o)
-                p.addLine(to: CGPoint(x: o.x + r * cos(a0), y: o.y + r * sin(a0)))
-                p.addLine(to: CGPoint(x: o.x + r * cos(a1), y: o.y + r * sin(a1)))
-                p.closeSubpath()
-                ctx.fill(p, with: .color(rays))
-            }
-        }
+struct Keyhole: Shape {   // 116 × 224
+    func path(in r: CGRect) -> Path {
+        var foot = Path()
+        foot.move(to: CGPoint(x: r.midX - 27, y: r.minY + 93))
+        foot.addLine(to: CGPoint(x: r.midX + 27, y: r.minY + 93))
+        foot.addLine(to: CGPoint(x: r.midX + 47, y: r.maxY - 6))
+        foot.addLine(to: CGPoint(x: r.midX - 47, y: r.maxY - 6))
+        foot.closeSubpath()
+        return foot.union(foot.strokedPath(StrokeStyle(lineWidth: 11, lineJoin: .round)))
+            .union(Path(ellipseIn: CGRect(x: r.minX, y: r.minY, width: 116, height: 116)))
     }
 }
 
-/// The mark: a yellow tile (a tessera), ink-outlined with a hard shadow, tilted, with an ink keyhole.
+/// The mark: the vault card, its lime button and a keyhole. `plain` is one colour with the keyhole cut through,
+/// because Android's themed icons only look at what is see-through.
 struct Mark: View {
     var plain = false
     var body: some View {
-        let tile = RoundedRectangle(cornerRadius: 46, style: .continuous)
-        ZStack {
-            if !plain { tile.fill(ink).offset(x: 30, y: 30) }
-            tile.fill(plain ? .white : yellow)
-            if !plain { tile.strokeBorder(ink, lineWidth: 26) }
-            Keyhole().fill(plain ? .black : ink).frame(width: 170, height: 250)
+        ZStack(alignment: .topLeading) {
+            VaultCard().fill(.white)
+            Circle().fill(plain ? .white : lime).frame(width: 164, height: 164).offset(x: 338, y: -2)
+            Keyhole().fill(ink).frame(width: 116, height: 224).offset(x: 142, y: 192).blendMode(plain ? .destinationOut : .normal)
         }
-        .frame(width: 430, height: 430)
-        .rotationEffect(.degrees(-8))
+        .frame(width: 500, height: 500)
+        .compositingGroup()
     }
 }
 
-/// macOS plate: sunburst inside a thick ink frame.
+/// macOS and Windows: the mark on a blue plate.
 struct Icon: View {
     var body: some View {
-        let plate = RoundedRectangle(cornerRadius: 186, style: .continuous)
-        ZStack { Burst(); Mark().offset(x: -10, y: -10) }
+        ZStack { blue; Mark() }
             .frame(width: 824, height: 824)
-            .clipShape(plate)
-            .overlay(plate.strokeBorder(ink, lineWidth: 30))
-            .shadow(color: .black.opacity(0.3), radius: 20, y: 12)
+            .clipShape(RoundedRectangle(cornerRadius: 186, style: .continuous))
+            .shadow(color: .black.opacity(0.25), radius: 18, y: 10)
             .frame(width: 1024, height: 1024)
     }
 }
 
-@MainActor func png(_ v: some View, _ px: CGFloat, _ url: URL) throws {
+@MainActor func data(_ v: some View, _ px: CGFloat) -> Data {
     let r = ImageRenderer(content: v.frame(width: 1024, height: 1024)); r.scale = px / 1024
-    try NSBitmapImageRep(cgImage: r.cgImage!).representation(using: .png, properties: [:])!.write(to: url)
+    return NSBitmapImageRep(cgImage: r.cgImage!).representation(using: .png, properties: [:])!
 }
+@MainActor func png(_ v: some View, _ px: CGFloat, _ url: URL) throws { try data(v, px).write(to: url) }
 
 @MainActor func render() throws {
     let out = URL(fileURLWithPath: "Resources")
@@ -88,13 +82,20 @@ struct Icon: View {
     }
     try png(Icon(), 1024, out.appendingPathComponent("AppIcon.png"))
 
-    // Android adaptive icon (432 px = 108 dp at xxxhdpi): full-bleed sunburst foreground with the mark in the 66% safe zone,
-    // a plain silhouette for themed (monochrome) icons, and a legacy square.
+    // Android adaptive icon (432 px = 108 dp at xxxhdpi): full-bleed blue with the mark in the 66% safe zone,
+    // a one-colour version for themed icons, and a legacy square.
     let res = URL(fileURLWithPath: "android/app/src/main/res/mipmap-xxxhdpi")
-    try FileManager.default.createDirectory(at: res, withIntermediateDirectories: true)
-    try png(ZStack { Burst(); Mark().scaleEffect(1.05) }, 432, res.appendingPathComponent("ic_launcher_foreground.png"))
-    try png(Mark(plain: true).scaleEffect(1.05), 432, res.appendingPathComponent("ic_launcher_monochrome.png"))
-    try png(ZStack { Burst(); Mark().scaleEffect(1.25) }, 192, res.appendingPathComponent("ic_launcher.png"))
+    try png(ZStack { blue; Mark().scaleEffect(0.86) }, 432, res.appendingPathComponent("ic_launcher_foreground.png"))
+    try png(Mark(plain: true).scaleEffect(0.86), 432, res.appendingPathComponent("ic_launcher_monochrome.png"))
+    try png(ZStack { blue; Mark().scaleEffect(1.2) }, 192, res.appendingPathComponent("ic_launcher.png"))
+
+    // Windows: the window's .png, and an .ico holding the same 256 px picture (22-byte header, then the PNG)
+    let win = data(Icon(), 256)
+    try win.write(to: URL(fileURLWithPath: "windows/src/main/resources/icon.png"))
+    var ico = Data([0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 32, 0])
+    withUnsafeBytes(of: UInt32(win.count).littleEndian) { ico.append(contentsOf: $0) }
+    withUnsafeBytes(of: UInt32(22).littleEndian) { ico.append(contentsOf: $0) }
+    try (ico + win).write(to: URL(fileURLWithPath: "windows/icon.ico"))
 }
 
 MainActor.assumeIsolated { try! render() }

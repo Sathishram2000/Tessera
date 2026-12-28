@@ -17,9 +17,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.2-mac.dmg"><b>⬇ Mac</b></a> &nbsp;·&nbsp;
-  <a href="https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.3-android.apk"><b>⬇ Android</b></a> &nbsp;·&nbsp;
-  <a href="https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.3-windows.msi"><b>⬇ Windows</b></a>
+  <a href="https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.4-mac.dmg"><b>⬇ Mac</b></a> &nbsp;·&nbsp;
+  <a href="https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.4-android.apk"><b>⬇ Android</b></a> &nbsp;·&nbsp;
+  <a href="https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.4-windows.msi"><b>⬇ Windows</b></a>
 </p>
 
 <p align="center">
@@ -132,7 +132,7 @@ Google Play yet, so each system shows a warning the first time.
 
 ### 🍎 Mac (macOS 14 or newer, Apple Silicon and Intel)
 
-1. Download **[Tessera-2.2-mac.dmg](https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.2-mac.dmg)** and open it.
+1. Download **[Tessera-2.4-mac.dmg](https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.4-mac.dmg)** and open it.
 2. Drag **Tessara** onto **Applications**, then open it.
 3. macOS says the app was **Not Opened**. Click **Done** (not *Move to Trash*), go to **System Settings → Privacy & Security**, scroll down
    and click **Open Anyway**. You only do this once.
@@ -143,13 +143,13 @@ Google Play yet, so each system shows a warning the first time.
 
 ### 🤖 Android (Android 8 or newer)
 
-1. On your phone, download **[Tessera-2.3-android.apk](https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.3-android.apk)** and open it.
+1. On your phone, download **[Tessera-2.4-android.apk](https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.4-android.apk)** and open it.
 2. If Android asks, allow your browser or Files app to **install unknown apps**, then tap **Install**. Play Protect may warn about an unknown developer.
 3. Open Tessera and unlock with your fingerprint, PIN, pattern or password.
 
 ### 🪟 Windows (Windows 10 or 11)
 
-1. Download **[Tessera-2.3-windows.msi](https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.3-windows.msi)** and open it.
+1. Download **[Tessera-2.4-windows.msi](https://github.com/Sathishram2000/Tessera/releases/latest/download/Tessera-2.4-windows.msi)** and open it.
 2. If you see **Windows protected your PC**, click **More info → Run anyway**.
 3. Open Tessera from the Start menu and unlock with **Windows Hello** or your Windows password.
 
